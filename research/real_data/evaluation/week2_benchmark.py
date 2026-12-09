@@ -132,6 +132,11 @@ def _evaluate_method_on_match(
     all_records = []
     gt_lookup: dict[tuple[int, str], np.ndarray] = {}
     cam_lookup: dict[int, CameraFrameState] = {}
+    b4_path_counts: dict[str, int] = {
+        "importance_sampling": 0,
+        "deterministic_grid_fallback": 0,
+        "abstained_unresolved_complement": 0,
+    }
 
     for pdata in prep.periods:
         cam_sub = prep.camera_states_by_period[pdata.period]
@@ -195,6 +200,7 @@ def _evaluate_method_on_match(
                     camera_states=c_slice,
                     cfg=params,  # type: ignore[arg-type]
                     condition_mask=eval_mask,
+                    path_counts_out=b4_path_counts,
                 )
                 recs = [recs[idx] for idx in np.flatnonzero(eval_mask)]
             else:
@@ -206,7 +212,7 @@ def _evaluate_method_on_match(
                 gt_lookup[(rec.frame_id, rec.entity_id)] = gt_by_fid[rec.frame_id]
                 all_records.append(rec)
 
-    return evaluate_predictions_for_match(
+    res = evaluate_predictions_for_match(
         all_records,
         gt_lookup,
         cam_lookup,
@@ -215,6 +221,9 @@ def _evaluate_method_on_match(
         max_age_s=max_age_s,
         compute_hdr_and_kde=compute_hdr_and_kde,
     )
+    if method == B4_METHOD_ID:
+        res[VIS_CAMERA_EXCLUDED]["b4_sampling_path_counts"] = dict(b4_path_counts)
+    return res
 
 
 def _tune_on_train_matches(

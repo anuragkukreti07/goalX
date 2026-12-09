@@ -22,6 +22,8 @@ from baselines.kinematic import (
     B4Config,
     B4_METHOD_ID,
     FeasibleRegionUnavailableError,
+    _condition_gaussian_on_fov_complement_detailed,
+    _log_mvnorm_pdf,
     condition_gaussian_on_fov_complement,
     ou_discrete_matrices,
     run_b0_abstain,
@@ -417,7 +419,7 @@ def test_sampler_failure_modes_tiny_sliver_full_cover_and_multimodal():
 
     # 4. Full coverage of entire declared support [-5, 110] x [-5, 73] -> MUST raise explicitly, NEVER return invalid particles!
     full_cover_poly = np.array([[-20.0, -20.0], [130.0, -20.0], [130.0, 90.0], [-20.0, 90.0]], dtype=np.float64)
-    with pytest.raises(FeasibleRegionUnavailableError):
+    with pytest.raises(FeasibleRegionUnavailableError, match="configured sampling/grid resolution"):
         condition_gaussian_on_fov_complement(np.array([52.5, 34.0]), cov, full_cover_poly, pitch_margin_m=5.0, rng=rng)
 
     # Verify run_b4 handles infeasible complement by emitting an explicit abstained record (not invalid particles!)
@@ -428,24 +430,173 @@ def test_sampler_failure_modes_tiny_sliver_full_cover_and_multimodal():
     base_cam = simulate_camera_trajectory(fids, ts, np.tile([52.5, 34.0], (4, 1)), np.ones(4, dtype=bool), DEFAULT_CAMERA_POLICIES["medium_broadcast"], seed=1)
     for cs in base_cam:
         cs.unclipped_polygon_pitch = full_cover_poly
+    path_counts: dict[str, int] = {}
     b4_infeas = run_b4_ou_kalman_fov_complement(
-        match_id="M", period=1, entity_id="E1", frame_ids=fids, timestamps_s=ts, obs_xy=obs, visibility_categories=cats, camera_states=base_cam
+        match_id="M", period=1, entity_id="E1", frame_ids=fids, timestamps_s=ts, obs_xy=obs, visibility_categories=cats, camera_states=base_cam, path_counts_out=path_counts
     )
+    assert path_counts.get("abstained_unresolved_complement") == 2
     for k in (2, 3):
         assert b4_infeas[k].abstained is True
         assert b4_infeas[k].mean_xy is None and b4_infeas[k].samples_xy is None
         assert b4_infeas[k].distribution_type == "abstained_infeasible_complement"
+        assert b4_infeas[k].abstention_reason == "no_feasible_point_at_configured_resolution"
         assert b4_infeas[k].uses_oracle_visibility_category is True
 
     # 5. Multimodal feasible region: wide central strip splits Gaussian into left (<35m) and right (>70m) modes
     center_fov = np.array([[35.0, -10.0], [70.0, -10.0], [70.0, 80.0], [35.0, 80.0]], dtype=np.float64)
-    res_multi = condition_gaussian_on_fov_complement(
+    res_multi = _condition_gaussian_on_fov_complement_detailed(
         np.array([52.5, 34.0]), np.diag([400.0, 100.0]), center_fov, pitch_margin_m=5.0, n_particles=256, rng=rng
     )
-    _assert_valid_conditioned_output(*res_multi, center_fov, margin=5.0)
-    left_frac = float(np.mean(res_multi[2][:, 0] < 35.0))
-    right_frac = float(np.mean(res_multi[2][:, 0] > 70.0))
+    assert res_multi.sampling_path == "importance_sampling"
+    _assert_valid_conditioned_output(res_multi.mean_xy, res_multi.cov_xy, res_multi.samples_xy, res_multi.sample_weights, center_fov, margin=5.0)
+    left_frac = float(np.mean(res_multi.samples_xy[:, 0] < 35.0))
+    right_frac = float(np.mean(res_multi.samples_xy[:, 0] > 70.0))
     assert left_frac > 0.25 and right_frac > 0.25, f"Expected bimodal split, got left={left_frac}, right={right_frac}"
+
+
+def test_deterministic_grid_fallback_actually_entered_and_matches_quadrature_weights():
+    """Explicitly exercise the grid-only fallback (both 0 random hits and <16 random hits) and verify quadrature weights."""
+    # Geometry: cover everything except a tiny 0.55m x 1.0m strip at x in (109.45, 110.0], y in [-5, 73]
+    # Wait: even cleaner, leave a tiny feasible corner rectangle via convex half-plane cut:
+    # A convex quadrilateral covering all of [-5, 110] x [-5, 73] EXCEPT the top-right triangle/corner
+    # where x + y > 181.9 (in [-5, 110] x [-5, 73], max x+y = 183.0 -> corner triangle area = 0.5 * 1.1^2 = 0.605 m^2!)
+    # Area ratio = 0.605 / 8970 = 6.7e-5 -> with mean far away at (40, 30), cov=diag(4, 4), stochastic hits << 16 (typically 0).
+    corner_cut_fov = np.array(
+        [[-20.0, -20.0], [130.0, -20.0], [130.0, 51.9], [91.9, 90.0], [-20.0, 90.0]],
+        dtype=np.float64,
+    )
+    # Check mathematically: along edge (130, 51.9) -> (91.9, 90.0), x + y = 181.9!
+    # Inside [-5, 110] x [-5, 73], points with x + y > 181.9 lie strictly outside `corner_cut_fov`.
+    mean_far = np.array([40.0, 30.0], dtype=np.float64)
+    cov_tight = np.diag([4.0, 4.0])
+
+    # Case A: Zero stochastic hits, deterministic grid fallback entered exclusively
+    res_a1 = _condition_gaussian_on_fov_complement_detailed(
+        mean_far, cov_tight, corner_cut_fov, pitch_margin_m=5.0, n_particles=256, max_attempts=2, rng=np.random.default_rng(101)
+    )
+    res_a2 = _condition_gaussian_on_fov_complement_detailed(
+        mean_far, cov_tight, corner_cut_fov, pitch_margin_m=5.0, n_particles=256, max_attempts=2, rng=np.random.default_rng(101)
+    )
+    assert res_a1.sampling_path == "deterministic_grid_fallback"
+    assert res_a1.stochastic_feasible_count == 0
+    assert res_a1.grid_feasible_count > 0
+    _assert_valid_conditioned_output(res_a1.mean_xy, res_a1.cov_xy, res_a1.samples_xy, res_a1.sample_weights, corner_cut_fov, margin=5.0)
+    # Reproducible for fixed seed
+    assert np.allclose(res_a1.samples_xy, res_a2.samples_xy)
+    assert np.allclose(res_a1.mean_xy, res_a2.mean_xy)
+
+    # Verify EVERY returned particle is an exact deterministic grid point (zero stochastic mixing!)
+    step = float(res_a1.grid_step_used_m)
+    xs = np.arange(-5.0 + 0.5 * step, 110.0, step)
+    ys = np.arange(-5.0 + 0.5 * step, 73.0, step)
+    gx, gy = np.meshgrid(xs, ys)
+    grid_all = np.column_stack([gx.ravel(), gy.ravel()])
+    grid_ok = grid_all[~points_in_polygon(grid_all, corner_cut_fov)]
+    assert len(grid_ok) == res_a1.grid_feasible_count
+    grid_set = {(round(float(p[0]), 6), round(float(p[1]), 6)) for p in grid_ok}
+    for pt in res_a1.samples_xy:
+        assert (round(float(pt[0]), 6), round(float(pt[1]), 6)) in grid_set
+
+    # Verify resampled particle frequencies match exact analytical Gaussian grid-quadrature target weights!
+    # Use a wider covariance so multiple grid points receive non-trivial weight, with a small corner (area ~1.5 m^2)
+    cov_wide = np.diag([900.0, 900.0])
+    mean_corner_bias = np.array([108.0, 72.5], dtype=np.float64)
+    # Small corner x + y > 181.2 -> feasible points exist on 1.0 m grid, while stochastic hits with small n_particles/narrow strip stay < 16
+    res_w = _condition_gaussian_on_fov_complement_detailed(
+        np.array([10.0, 10.0]), np.diag([4.0, 4.0]), corner_cut_fov,
+        pitch_margin_m=5.0, n_particles=512, max_attempts=1, grid_fallback_step_m=0.25, rng=np.random.default_rng(77),
+    )
+    assert res_w.sampling_path == "deterministic_grid_fallback"
+    assert res_w.stochastic_feasible_count < 16
+    # Use moderate variance centered near corner on a zero-stochastic-hit setup? Instead check exact quadrature on res_w with wider cov:
+    cov_quad = np.diag([1600.0, 1600.0])
+    # Mean at (0, 0) with std=40m -> Gaussian density drops smoothly across the feasible corner points at (109..110, 72..73),
+    # while P(x+y > 181.9) < 1e-4 so stochastic hits remain < 16!
+    res_q = _condition_gaussian_on_fov_complement_detailed(
+        np.array([0.0, 0.0]), cov_quad, corner_cut_fov,
+        pitch_margin_m=5.0, n_particles=512, max_attempts=1, grid_fallback_step_m=0.25, rng=np.random.default_rng(55),
+    )
+    assert res_q.sampling_path == "deterministic_grid_fallback"
+    assert res_q.stochastic_feasible_count < 16
+    # Compute analytical grid-quadrature target weights over the exact feasible 0.25 m grid
+    xs_q = np.arange(-5.0 + 0.125, 110.0, 0.25)
+    ys_q = np.arange(-5.0 + 0.125, 73.0, 0.25)
+    gxq, gyq = np.meshgrid(xs_q, ys_q)
+    gq_all = np.column_stack([gxq.ravel(), gyq.ravel()])
+    gq_ok = gq_all[~points_in_polygon(gq_all, corner_cut_fov)]
+    log_p_q = _log_mvnorm_pdf(gq_ok, np.array([0.0, 0.0]), cov_quad)
+    log_p_q -= float(np.max(log_p_q))
+    w_true = np.exp(log_p_q)
+    w_true /= float(np.sum(w_true))
+    true_mean = np.sum(w_true[:, None] * gq_ok, axis=0)
+    # Systematic resampling of 512 particles from exact discrete weights matches true_mean tightly!
+    assert np.allclose(res_q.mean_xy, true_mean, atol=0.05)
+
+    # Case B: Small nonzero stochastic hits (0 < stochastic_feasible_count < 16) MUST still discard stochastic samples!
+    # Cut corner x + y > 179.0 (area = 0.5 * 4^2 = 8 m^2; uniform hit prob ~8/8970 -> ~1-3 hits in 1 attempt!)
+    corner_mid_fov = np.array(
+        [[-20.0, -20.0], [130.0, -20.0], [130.0, 49.0], [89.0, 90.0], [-20.0, 90.0]],
+        dtype=np.float64,
+    )
+    # Find deterministic seed yielding 1 <= stochastic_feasible_count < 16
+    res_b = None
+    for s in range(50):
+        cand_res = _condition_gaussian_on_fov_complement_detailed(
+            np.array([20.0, 20.0]), np.diag([4.0, 4.0]), corner_mid_fov,
+            pitch_margin_m=5.0, n_particles=256, max_attempts=1, grid_fallback_step_m=1.0, rng=np.random.default_rng(s),
+        )
+        if 0 < cand_res.stochastic_feasible_count < 16:
+            res_b = cand_res
+            break
+    assert res_b is not None, "Expected at least one seed with 0 < stochastic_feasible_count < 16"
+    assert res_b.sampling_path == "deterministic_grid_fallback"
+    # Verify ZERO stochastic samples leaked into res_b.samples_xy (all particles lie strictly on the 1.0 m grid!)
+    xs_1 = np.arange(-4.5, 110.0, 1.0)
+    ys_1 = np.arange(-4.5, 73.0, 1.0)
+    gx1, gy1 = np.meshgrid(xs_1, ys_1)
+    g1_ok = np.column_stack([gx1.ravel(), gy1.ravel()])
+    g1_ok = g1_ok[~points_in_polygon(g1_ok, corner_mid_fov)]
+    g1_set = {(round(float(p[0]), 6), round(float(p[1]), 6)) for p in g1_ok}
+    for pt in res_b.samples_xy:
+        assert (round(float(pt[0]), 6), round(float(pt[1]), 6)) in g1_set, "Stochastic candidate leaked into grid fallback!"
+
+
+def test_nonempty_subresolution_sliver_abstains_without_claiming_empty_complement():
+    """A mathematically nonempty sliver finer than 0.25m grid resolution must abstain accurately."""
+    # Corner cut x + y > 182.92 inside [-5, 110] x [-5, 73]:
+    # Point (109.98, 72.98) has x + y = 182.96 > 182.92 -> strictly feasible (complement is NONEMPTY!).
+    # Nearest 0.25m grid center is (109.875, 72.875) with x + y = 182.75 <= 182.92 -> unresolvable on 0.25m grid!
+    subres_fov = np.array(
+        [[-20.0, -20.0], [130.0, -20.0], [130.0, 52.92], [92.92, 90.0], [-20.0, 90.0]],
+        dtype=np.float64,
+    )
+    # Confirm mathematical nonemptiness of complement
+    witness = np.array([109.98, 72.98])
+    assert not bool(points_in_polygon(witness, subres_fov))
+
+    with pytest.raises(FeasibleRegionUnavailableError) as exc_info:
+        _condition_gaussian_on_fov_complement_detailed(
+            np.array([40.0, 30.0]), np.diag([4.0, 4.0]), subres_fov,
+            pitch_margin_m=5.0, n_particles=128, max_attempts=1, rng=np.random.default_rng(12),
+        )
+    msg = str(exc_info.value)
+    assert "configured sampling/grid resolution" in msg
+    assert "no feasible off-screen complement region exists" not in msg
+
+    # Verify run_b4 abstains cleanly with accurate resolution-bounded reason
+    fids = np.arange(3, dtype=np.int64)
+    ts = fids * 0.2
+    obs = np.array([[40.0, 30.0], [40.0, 30.0], [np.nan, np.nan]], dtype=np.float64)
+    cats = np.array([VIS_VISIBLE_DETECTED, VIS_VISIBLE_DETECTED, VIS_CAMERA_EXCLUDED], dtype=object)
+    cams = simulate_camera_trajectory(fids, ts, np.tile([40.0, 30.0], (3, 1)), np.ones(3, dtype=bool), DEFAULT_CAMERA_POLICIES["medium_broadcast"], seed=2)
+    for cs in cams:
+        cs.unclipped_polygon_pitch = subres_fov
+    b4 = run_b4_ou_kalman_fov_complement(
+        match_id="M", period=1, entity_id="E1", frame_ids=fids, timestamps_s=ts, obs_xy=obs, visibility_categories=cats, camera_states=cams
+    )
+    assert b4[2].abstained is True
+    assert b4[2].distribution_type == "abstained_infeasible_complement"
+    assert b4[2].abstention_reason == "no_feasible_point_at_configured_resolution"
 
 
 def test_kde_hdr_support_consistency_and_out_of_support_reporting():

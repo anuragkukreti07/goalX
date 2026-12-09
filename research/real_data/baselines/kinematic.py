@@ -147,7 +147,21 @@ B4_METHOD_ID = "B4_oracle_conditioned_fov_ablation"
 
 
 class FeasibleRegionUnavailableError(ValueError):
-    """Raised when the declared off-screen feasible complement `Support \\ V_t` cannot be sampled."""
+    """Raised when no feasible point in `Support \\ V_t` is resolved at configured sampling/grid resolution."""
+
+
+@dataclass(frozen=True)
+class _ConditioningResult:
+    """Internal result + path telemetry for FOV-complement conditioning."""
+
+    mean_xy: np.ndarray
+    cov_xy: np.ndarray
+    samples_xy: np.ndarray
+    sample_weights: np.ndarray
+    sampling_path: str  # "importance_sampling" | "deterministic_grid_fallback"
+    stochastic_feasible_count: int
+    grid_feasible_count: int
+    grid_step_used_m: float | None
 
 
 def _make_abstained(
@@ -688,7 +702,7 @@ def run_b3_ou_kalman(
     return out
 
 
-def condition_gaussian_on_fov_complement(
+def _condition_gaussian_on_fov_complement_detailed(
     mean_xy: np.ndarray,
     cov_xy: np.ndarray,
     visible_polygon: np.ndarray,
@@ -701,23 +715,23 @@ def condition_gaussian_on_fov_complement(
     max_attempts: int = 4,
     grid_fallback_step_m: float = 1.0,
     rng: np.random.Generator,
-) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    """Condition 2D Gaussian N(mean_xy, cov_xy) on `Support \\ visible_polygon` via safe importance sampling.
+) -> _ConditioningResult:
+    """Internal implementation of FOV-complement conditioning returning path telemetry.
 
-    Declared support domain:
-        `Support = [-pitch_margin_m, pitch_length_m + pitch_margin_m] x [-pitch_margin_m, pitch_width_m + pitch_margin_m]`
-    Forbidden region:
-        `V_t = visible_polygon` (unclipped projective camera frustum).
-
-    Sampling guarantees:
-    - Runs up to `max_attempts` rounds of 3-component defensive mixture sampling (50% target Gaussian,
-      35% inflated Gaussian, 15% uniform on `Support`), keeping ONLY candidates strictly inside
-      `Support \\ V_t`.
-    - If random rounds yield `< 16` feasible points (e.g., very narrow feasible slivers), falls back
-      to a deterministic geometric grid over `Support` (at `grid_fallback_step_m`), filtered strictly
-      to `Support \\ V_t` and weighted by exact target Gaussian density `p(x)`.
-    - If `Support \\ V_t` contains zero feasible points, raises `FeasibleRegionUnavailableError`
-      rather than ever clipping or returning particles inside `visible_polygon`.
+    Mathematically coherent two-regime design (never mixes stochastic samples with grid points):
+    1. Importance-sampling path (`total_acc >= 16`):
+       Uses ONLY stochastic candidates drawn from the 3-component defensive mixture proposal
+       and filtered strictly to `Support \\ V_t`, with exact proposal-corrected weights
+       `w_i ∝ p(x_i) / q_mix(x_i)`.
+    2. Deterministic grid-quadrature fallback (`total_acc < 16`):
+       Discards ALL stochastic candidates and evaluates a deterministic uniform grid over
+       `Support` (at `grid_fallback_step_m`, refining once to `0.25 m` if needed), keeping
+       ONLY grid points strictly in `Support \\ V_t`. Because grid cells carry equal area,
+       quadrature weights are proportional to the target Gaussian density `w_j ∝ p(x_j)`.
+    3. Explicit abstention:
+       If no feasible point is found at the configured sampling/grid resolution, raises
+       `FeasibleRegionUnavailableError` without asserting that the mathematical complement
+       is provably empty (a sub-resolution sliver could still exist).
     """
     cov_psd = _sym_psd(cov_xy, floor=1e-4)
     cov_inf = cov_psd * (proposal_inflation ** 2)
@@ -734,7 +748,6 @@ def condition_gaussian_on_fov_complement(
     accepted_chunks: list[np.ndarray] = []
     total_acc = 0
     tot_n1 = tot_n2 = tot_n3 = 0
-    used_grid_fallback = False
 
     for attempt in range(max(1, int(max_attempts))):
         cur_n3 = n3 if attempt == 0 else n3 * (2 ** attempt)
@@ -762,7 +775,11 @@ def condition_gaussian_on_fov_complement(
         if total_acc >= max(32, n_particles // 2):
             break
 
+    grid_feasible_count = 0
+    grid_step_used: float | None = None
+
     if total_acc >= 16:
+        sampling_path = "importance_sampling"
         pts_cand = np.vstack(accepted_chunks)
         tot_drawn = float(tot_n1 + tot_n2 + tot_n3)
         log_p = _log_mvnorm_pdf(pts_cand, mean_xy, cov_psd)
@@ -773,34 +790,33 @@ def condition_gaussian_on_fov_complement(
         log_q = m_q + np.log(np.exp(log_q1 - m_q) + np.exp(log_q2 - m_q) + np.exp(log_q3 - m_q))
         log_w = log_p - log_q
     else:
-        # Deterministic geometric grid probe over Support \ V_t for tiny feasible slivers
+        # Discard stochastic candidates completely; evaluate deterministic uniform-area grid exclusively
+        sampling_path = "deterministic_grid_fallback"
         step = max(float(grid_fallback_step_m), 0.25)
+        grid_step_used = step
         xs = np.arange(x_min + 0.5 * step, x_max, step)
         ys = np.arange(y_min + 0.5 * step, y_max, step)
         gx, gy = np.meshgrid(xs, ys)
         grid_pts = np.column_stack([gx.ravel(), gy.ravel()])
         grid_ok = grid_pts[~points_in_polygon(grid_pts, visible_polygon)]
-        if len(grid_ok) == 0:
-            # One final ultra-fine boundary-aware probe (0.25 m) before declaring infeasible
-            if step > 0.25:
-                xs_f = np.arange(x_min + 0.125, x_max, 0.25)
-                ys_f = np.arange(y_min + 0.125, y_max, 0.25)
-                gxf, gyf = np.meshgrid(xs_f, ys_f)
-                grid_f = np.column_stack([gxf.ravel(), gyf.ravel()])
-                grid_ok = grid_f[~points_in_polygon(grid_f, visible_polygon)]
-        if total_acc > 0 and len(grid_ok) > 0:
-            pts_cand = np.vstack(accepted_chunks + [grid_ok])
-        elif len(grid_ok) > 0:
-            pts_cand = grid_ok
-        elif total_acc > 0:
-            pts_cand = np.vstack(accepted_chunks)
-        else:
+        if len(grid_ok) == 0 and step > 0.25:
+            # One finer deterministic probe (0.25 m) before declaring unresolved
+            grid_step_used = 0.25
+            xs_f = np.arange(x_min + 0.125, x_max, 0.25)
+            ys_f = np.arange(y_min + 0.125, y_max, 0.25)
+            gxf, gyf = np.meshgrid(xs_f, ys_f)
+            grid_f = np.column_stack([gxf.ravel(), gyf.ravel()])
+            grid_ok = grid_f[~points_in_polygon(grid_f, visible_polygon)]
+
+        grid_feasible_count = len(grid_ok)
+        if grid_feasible_count == 0:
             raise FeasibleRegionUnavailableError(
-                f"Visible polygon covers entire declared support [{x_min}, {x_max}] x [{y_min}, {y_max}]; "
-                "no feasible off-screen complement region exists."
+                f"No feasible point found in declared support [{x_min}, {x_max}] x [{y_min}, {y_max}] "
+                f"outside visible polygon at configured sampling/grid resolution "
+                f"(max_attempts={max_attempts}, min_grid_step_m={grid_step_used:.2f})."
             )
-        used_grid_fallback = True
-        # Uniform-grid points carry exact Lebesgue weight -> importance weight proportional to p(x)
+        pts_cand = grid_ok
+        # Uniform-area quadrature points carry equal Lebesgue measure -> weight proportional to p(x)
         log_w = _log_mvnorm_pdf(pts_cand, mean_xy, cov_psd)
 
     log_w = log_w - float(np.max(log_w))
@@ -823,23 +839,76 @@ def condition_gaussian_on_fov_complement(
     # Hard safety invariant: NEVER return particles outside Support or inside visible_polygon
     if not np.all(np.isfinite(pts)):
         raise FeasibleRegionUnavailableError("Non-finite particles encountered after conditioning")
+    if (
+        np.any(pts[:, 0] < x_min - 1e-9)
+        or np.any(pts[:, 0] > x_max + 1e-9)
+        or np.any(pts[:, 1] < y_min - 1e-9)
+        or np.any(pts[:, 1] > y_max + 1e-9)
+    ):
+        raise FeasibleRegionUnavailableError("Conditioned particles fell outside declared support")
     if np.any(points_in_polygon(pts, visible_polygon)):
         raise FeasibleRegionUnavailableError("Conditioned particles violated FOV complement invariant")
-    if used_grid_fallback:
-        # Ensure support bounds strictly hold even under grid fallback
-        if (
-            np.any(pts[:, 0] < x_min - 1e-9)
-            or np.any(pts[:, 0] > x_max + 1e-9)
-            or np.any(pts[:, 1] < y_min - 1e-9)
-            or np.any(pts[:, 1] > y_max + 1e-9)
-        ):
-            raise FeasibleRegionUnavailableError("Conditioned particles fell outside declared support")
 
     summary_mean = np.sum(weights[:, None] * pts, axis=0)
     diff = pts - summary_mean[None, :]
     summary_cov = (diff.T * weights[None, :]) @ diff
     summary_cov = _sym_psd(summary_cov, floor=1e-4)
-    return summary_mean, summary_cov, pts, weights
+    return _ConditioningResult(
+        mean_xy=summary_mean,
+        cov_xy=summary_cov,
+        samples_xy=pts,
+        sample_weights=weights,
+        sampling_path=sampling_path,
+        stochastic_feasible_count=total_acc,
+        grid_feasible_count=grid_feasible_count,
+        grid_step_used_m=grid_step_used,
+    )
+
+
+def condition_gaussian_on_fov_complement(
+    mean_xy: np.ndarray,
+    cov_xy: np.ndarray,
+    visible_polygon: np.ndarray,
+    *,
+    pitch_length_m: float = 105.0,
+    pitch_width_m: float = 68.0,
+    pitch_margin_m: float = 5.0,
+    n_particles: int = 256,
+    proposal_inflation: float = 2.5,
+    max_attempts: int = 4,
+    grid_fallback_step_m: float = 1.0,
+    rng: np.random.Generator,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Condition 2D Gaussian N(mean_xy, cov_xy) on `Support \\ visible_polygon` via safe importance sampling.
+
+    Declared support domain:
+        `Support = [-pitch_margin_m, pitch_length_m + pitch_margin_m] x [-pitch_margin_m, pitch_width_m + pitch_margin_m]`
+    Forbidden region:
+        `V_t = visible_polygon` (unclipped projective camera frustum).
+
+    Sampling guarantees:
+    - If adaptive defensive-mixture sampling yields `>= 16` feasible points, uses proposal-corrected
+      importance weights `p(x) / q_mix(x)` on those stochastic samples exclusively.
+    - If fewer than 16 feasible stochastic candidates are found, discards stochastic candidates and
+      uses a deterministic uniform-area grid over `Support \\ V_t` exclusively with target density
+      weights proportional to `p(x)` (never mixing stochastic and grid points).
+    - If no feasible point is found at the configured sampling/grid resolution, raises
+      `FeasibleRegionUnavailableError` rather than ever returning particles inside `visible_polygon`.
+    """
+    res = _condition_gaussian_on_fov_complement_detailed(
+        mean_xy,
+        cov_xy,
+        visible_polygon,
+        pitch_length_m=pitch_length_m,
+        pitch_width_m=pitch_width_m,
+        pitch_margin_m=pitch_margin_m,
+        n_particles=n_particles,
+        proposal_inflation=proposal_inflation,
+        max_attempts=max_attempts,
+        grid_fallback_step_m=grid_fallback_step_m,
+        rng=rng,
+    )
+    return res.mean_xy, res.cov_xy, res.samples_xy, res.sample_weights
 
 
 def run_b4_ou_kalman_fov_complement(
@@ -854,6 +923,7 @@ def run_b4_ou_kalman_fov_complement(
     camera_states: list[CameraFrameState],
     cfg: B4Config = B4Config(),
     condition_mask: np.ndarray | None = None,
+    path_counts_out: dict[str, int] | None = None,
 ) -> list[PredictionRecord]:
     """B4 (`B4_oracle_conditioned_fov_ablation`): Oracle-conditioned FOV-complement ablation.
 
@@ -863,7 +933,8 @@ def run_b4_ou_kalman_fov_complement(
     - It is an **oracle-conditioned geometric ablation**, NOT a deployable camera-only estimator.
     - `uses_oracle_visibility_category=True` is set on every emitted record.
     - `in_fov_detector_miss` states are NEVER forced outside `V_t` (retained as B3 Gaussian).
-    - If `Support \\ V_t` is infeasible, emits an explicit abstained record rather than invalid particles.
+    - If no feasible point in `Support \\ V_t` is resolved at configured sampling/grid resolution,
+      emits an explicit abstained record rather than invalid particles.
     """
     base_preds = run_b3_ou_kalman(
         match_id=match_id,
@@ -916,7 +987,7 @@ def run_b4_ou_kalman_fov_complement(
         cam_state = camera_states[t]
         step_rng = np.random.default_rng((ent_seed ^ ((rec.frame_id + 1) * 2654435761)) & 0x7FFFFFFF)
         try:
-            mean_c, cov_c, pts, weights = condition_gaussian_on_fov_complement(
+            cond = _condition_gaussian_on_fov_complement_detailed(
                 rec.mean_xy,
                 rec.cov_xy,
                 cam_state.unclipped_polygon_pitch,
@@ -929,7 +1000,13 @@ def run_b4_ou_kalman_fov_complement(
                 grid_fallback_step_m=cfg.grid_fallback_step_m,
                 rng=step_rng,
             )
+            if path_counts_out is not None:
+                path_counts_out[cond.sampling_path] = path_counts_out.get(cond.sampling_path, 0) + 1
         except FeasibleRegionUnavailableError:
+            if path_counts_out is not None:
+                path_counts_out["abstained_unresolved_complement"] = (
+                    path_counts_out.get("abstained_unresolved_complement", 0) + 1
+                )
             out.append(
                 _make_abstained(
                     match_id=rec.match_id,
@@ -946,7 +1023,7 @@ def run_b4_ou_kalman_fov_complement(
                     uses_oracle_vis=True,
                     distribution_type="abstained_infeasible_complement",
                     support_margin_m=cfg.pitch_margin_m,
-                    abstention_reason="infeasible_fov_complement_support",
+                    abstention_reason="no_feasible_point_at_configured_resolution",
                 )
             )
             continue
@@ -964,10 +1041,10 @@ def run_b4_ou_kalman_fov_complement(
                 method_id=B4_METHOD_ID,
                 config_id=cfg_id,
                 abstained=False,
-                mean_xy=mean_c,
-                cov_xy=cov_c,
-                samples_xy=pts,
-                sample_weights=weights,
+                mean_xy=cond.mean_xy,
+                cov_xy=cond.cov_xy,
+                samples_xy=cond.samples_xy,
+                sample_weights=cond.sample_weights,
                 provenance=rec.provenance,
                 existence_assumed=True,
                 uses_oracle_visibility_category=True,
