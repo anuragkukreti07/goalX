@@ -83,12 +83,15 @@ See `docs/WEEK2_SIMULATOR_AND_BASELINES.md` for full geometry, assumptions, and 
 - `visibility/visibility_sim.py`: 4-class missingness taxonomy separating
   `camera_excluded_offscreen` from independent synthetic `in_fov_detector_miss`.
 - `baselines/contract.py`, `baselines/kinematic.py`: standardized `PredictionRecord` contract
-  and causal training-free `B0–B4` kinematic baselines (exact OU-Kalman `B3` and
-  FOV-complement particle-conditioned `B4` with `uses_oracle_visibility_category=True`).
+  and causal training-free `B0–B3` kinematic baselines (non-oracle exact OU-Kalman `B3`) plus
+  oracle-conditioned geometric ablation `B4_oracle_conditioned_fov_ablation` (`±5.0 m` stadium
+  apron support, safe adaptive+grid conditioning with explicit infeasible abstention,
+  `uses_oracle_visibility_category=True`).
 - `configs/week2_benchmark.json`, `evaluation/data_loader.py`, `evaluation/week2_metrics.py`,
   `evaluation/week2_benchmark.py`, `evaluation/week2_plots.py`, `evaluation/test_week2.py`:
   reproducible DFL LOMO, Fortuna grouped sensitivity, Metrica zero-shot, 4-policy check,
-  7 diagnostic plots, and 11 causality/geometry/FOV-guard unit tests.
+  7 diagnostic plots, overall + age-windowed coverage accounting, consistent `Support \ V_t`
+  KDE/HDR scoring, and 16 causality/geometry/sampler-safety/oracle/coverage unit tests.
 
 ## Other tools
 

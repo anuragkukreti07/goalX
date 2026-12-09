@@ -1,9 +1,10 @@
 # GoalX Week 2 — Projective Camera-Frustum Simulator & Causal Kinematic Baselines
 
-**Branch:** `feat/offscreen-research`  
-**Preflight Commit (Part A):** `321e2f3` (`research: correct data provenance and synchronization reporting`)  
-**Experiment Config:** `research/real_data/configs/week2_benchmark.json` (`week2_projective_fov_kinematic_baselines_v1`, seed `202602`)  
-**Scope:** Strictly Week 2 — synthetic projective broadcast camera-frustum simulator, 4-class missingness taxonomy, causal training-free kinematic baseline ladder (`B0–B4`), match-level evaluation splits, leakage tests, and visual diagnostics. No neural learning, no tactical/team-shape estimators, no identity/re-entry inference.
+- **Branch:** `feat/offscreen-research`
+- **Preflight Commit (Part A):** `321e2f3` (`research: correct data provenance and synchronization reporting`)
+- **Week 2 Initial Commit (Part B):** `5debd62` (`research: implement projective camera simulator and kinematic baselines`)
+- **Experiment Config:** `research/real_data/configs/week2_benchmark.json` (`week2_projective_fov_kinematic_baselines_v2_qa`, seed `202602`)
+- **Scope:** Strictly Week 2 — synthetic projective broadcast camera-frustum simulator, 4-class missingness taxonomy, causal training-free kinematic baselines (`B0–B3`), oracle-conditioned FOV-complement ablation (`B4_oracle_conditioned_fov_ablation`), match-level evaluation splits, leakage & sampler-safety tests, and visual diagnostics. No neural learning, no Week 3/4 tactical estimators, no identity/re-entry inference.
 
 ---
 
@@ -28,7 +29,7 @@
 - Each match uses its metadata pitch dimensions (`pitch_length_m`, `pitch_width_m`) rather than hard-coding `105 × 68 m`.
 
 ### Camera Model & Matrix Convention
-A main-stand gantry camera sits at `C = [L/2, W + cam_sideline_offset_m, -cam_height_m]^T` (default `cam_height_m = 36.0 m`, `cam_sideline_offset_m = 26.0 m`, aspect ratio `16:9`) looking toward pitch aim point `A = [aim_x, aim_y, 0]^T`. With right-handed camera basis `R = [r; d; f] ∈ SO(3)`, translation `t = -R C`, and normalized intrinsics `K = diag(fx, fy, 1)` where `fx = 1 / tan(hfov / 2)` and `fy = fx * aspect_ratio`:
+A main-stand gantry camera sits at `C = [L/2, W + 26.0, -36.0]^T` (`16:9` aspect) looking toward `A = [aim_x, aim_y, 0]^T`. With right-handed basis `R = [r; d; f] ∈ SO(3)`, `t = -R C`, and normalized intrinsics `K = diag(fx, fy, 1)` (`fx = 1 / tan(hfov / 2)`, `fy = fx * aspect_ratio`):
 
 ```text
 H_pitch_to_img = K [R[:, 0], R[:, 1], t]   ∈ R^{3×3}
@@ -37,12 +38,12 @@ H_img_to_pitch = inv(H_pitch_to_img)
 ```
 
 - Visible points satisfy `w > 0`, `u ∈ [-1, 1]`, `v ∈ [-1, 1]`.
-- Mapping the 4 normalized viewport corners `(-1, -1), (1, -1), (1, 1), (-1, 1)` through `H_img_to_pitch` yields the **unclipped projective trapezoid** `unclipped_polygon_pitch`, which is clipped via exact Sutherland–Hodgman clipping to `[0, L] × [0, W]` for `visible_polygon_pitch` (used for pitch-area metrics and plotting).
-- **Degeneracy guards:** `validate_homography` explicitly raises `ValueError` on non-finite entries, `|det| < 1e-12`, or `cond(H) > 1e8`. `visible_ground_polygon` checks positive camera depth (`w_fwd > 0`) for all 4 corners and rejects grazing views intersecting above the horizon.
-- **Unclipped-viewport visibility fix:** Visibility membership tests `unclipped_polygon_pitch` rather than the pitch-clipped polygon so players legitimately standing slightly outside pitch lines (e.g., goalkeepers at `x = -0.2 m` inside the goal mouth or throw-in takers) remain `visible_and_detected` when inside the camera lens instead of being misclassified as off-screen.
+- Mapping viewport corners `(-1, -1), (1, -1), (1, 1), (-1, 1)` through `H_img_to_pitch` yields the unclipped projective trapezoid `unclipped_polygon_pitch`; Sutherland–Hodgman clipping to `[0, L] × [0, W]` yields `visible_polygon_pitch` (used for pitch-area reporting and plotting).
+- **Degeneracy guards:** `validate_homography` raises `ValueError` on non-finite entries, `|det| < 1e-12`, or `cond(H) > 1e8`. `visible_ground_polygon` rejects grazing angles where any corner ray intersects above the horizon (`w_fwd <= 0`).
+- **Unclipped-viewport visibility test:** Player visibility tests `unclipped_polygon_pitch` so players legitimately outside pitch lines (e.g., goalkeepers inside goal mouth, throw-ins) inside the camera lens remain `visible_and_detected`.
 
 ### Synthetic Camera Policies (`research/real_data/visibility/policies.py`)
-All 4 policies update causally at **25 Hz** (`alpha = 1 - exp(-dt / tau)`) with a dead-zone around the current aim, smooth penalty-box zoom tightening, and deterministic per-step seeded jitter:
+All 4 policies update causally at **25 Hz** (`alpha = 1 - exp(-dt / tau)`):
 
 | Policy ID | HFOV Range (default) | `tau_pan` / `tau_zoom` | Dead-zone | Aim / Zoom Jitter | J03WMX Median In-FOV | J03WMX Off-Screen % | Mean Pitch Area |
 |---|---|---|---|---|---:|---:|---:|
@@ -56,135 +57,150 @@ All 4 policies update causally at **25 Hz** (`alpha = 1 - exp(-dt / tau)`) with 
 
 ## 3. Visibility & Missingness Taxonomy (`research/real_data/visibility/visibility_sim.py`)
 
-Every `(frame, athlete)` state is classified into exactly one of four mutually exclusive categories:
+Every `(frame, athlete)` state is classified into one of four mutually exclusive categories:
 1. `visible_and_detected`: valid GT inside `unclipped_polygon_pitch`, detected (`obs_xy = gt_xy`).
-2. `in_fov_detector_miss`: valid GT inside `unclipped_polygon_pitch`, dropped by the independent Markov synthetic detector-dropout process (`obs_xy = NaN`; **not** labeled as true visual occlusion).
+2. `in_fov_detector_miss`: valid GT inside `unclipped_polygon_pitch`, dropped by the independent synthetic Markov detector-dropout process (`obs_xy = NaN`; **not** labeled as true visual occlusion).
 3. `camera_excluded_offscreen`: valid GT strictly outside `unclipped_polygon_pitch` (`obs_xy = NaN`).
 4. `unknown_or_unavailable`: no valid GT at this timestamp (bench/substituted/source gap; `obs_xy = NaN`).
 
-Hidden ground truth is stripped from `obs_xy` before entering any baseline predictor and stored strictly on the evaluation side.
+Hidden ground truth is masked to `NaN` in `obs_xy` before entering any predictor and retained strictly on the evaluation side.
 
 ---
 
-## 4. Causal Training-Free Kinematic Baseline Ladder (`research/real_data/baselines/kinematic.py`)
+## 4. Spatial Support Audit, Safe Conditioning & Oracle Interpretation
 
-All methods operate causally at **5 Hz** (`dt = 0.2 s`, variable-`dt` supported) on `obs_xy[:t+1]` only and emit standardized `PredictionRecord` objects (`baselines/contract.py`) with `CausalProvenance`, `evidence_age_s`, PSD covariance, and `existence_assumed=True`.
+### 4.1 5 Hz Out-of-Support Audit Across All 10 Matches (`medium_broadcast`)
+Auditing all 5 Hz player/goalkeeper evaluation states across the 7 DFL matches (14 periods) and 3 Metrica matches (6 periods):
 
-- **B0 (`B0_abstain`)**: Outputs observed position when `visible_and_detected` and abstains (`mean_xy=None`, `abstained=True`) whenever unobserved (`0%` off-screen coverage, `0%` hallucination risk).
-- **B1 (`B1_last_observed`)**: Holds last observed position `p_last` with isotropic diffusion covariance `Sigma(age) = (sigma_obs^2 + 2 D * age) I_2`.
-- **B2 (`B2_windowed_damped_cv`)**: Causal exponentially weighted OLS velocity `v_hat` over trailing window `W` (trimmed at any internal gap `> 1.0 s`, clamped to `max_speed=11 m/s` and `max_accel=6 m/s^2`), extrapolated with exponential damping `psi(age) = (1 - exp(-gamma * age)) / gamma`:
-  - `mu(age) = p_last + v_hat * psi(age)`
-  - `Sigma(age) = (sigma_obs^2 + (sigma_v * psi(age))^2 + q_pos * age^2) I_2`
-- **B3 (`B3_ou_kalman`)**: Exact continuous-time 2D Ornstein–Uhlenbeck velocity state-space Kalman filter:
-  - State: `s_t = [p_x, p_y, v_x, v_y]^T`, SDE per axis: `dp = v dt`, `dv = -theta v dt + sigma_a dW_t`, observation `z_t = [p_x, p_y]^T + eps_t`, `eps_t ~ N(0, sigma_meas^2 I_2)`.
-  - Closed-form variable-`dt` transition `F(dt)` and exact integrated covariance `Q(dt)` (`ou_discrete_matrices`), with Joseph-form measurement updates and guaranteed PSD projection.
-- **B4 (`B4_ou_kalman_fov_complement`)**: Conditions B3's predictive Gaussian `N(mu_t, Sigma_t)` on the feasible off-screen complement `([-2, L+2] × [-2, W+2]) \ V_t_unclipped` via 3-component defensive mixture importance sampling (`50%` target Gaussian, `35%` `2.5x`-inflated Gaussian, `15%` uniform over extended pitch apron) and systematic resampling to `M = 256` equally weighted particles.
-  - **Explicit oracle disclosure:** `uses_oracle_visibility_category = True`. B4 receives the experiment's synthetic visibility category ONLY to distinguish `camera_excluded_offscreen` from `in_fov_detector_miss`.
-  - **Strict guard:** `in_fov_detector_miss` states are NEVER conditioned on the FOV complement; they remain identical to B3's unconditioned Gaussian inside the viewport.
+| Support Policy | Dataset | Total Outside Support | `visible_and_detected` | `in_fov_detector_miss` | `camera_excluded_offscreen` | Max OOB `(L, R, T, B)` (m) |
+|---|---|---:|---:|---:|---:|---|
+| Previous `±2.0 m` apron | DFL (7 matches) | `9,801` | `7,037` | `406` | `2,358` | `(3.00, 3.00, 4.08, 4.60)` |
+| Previous `±2.0 m` apron | Metrica (3 matches) | `1,982` | `1,550` | `81` | `351` | `(3.82, 5.25, 5.30, 3.40)` |
+| **Adopted `±5.0 m` apron** | **DFL (7 matches)** | **`0`** | **`0`** | **`0`** | **`0`** | `(3.00, 3.00, 4.08, 4.60)` |
+| **Adopted `±5.0 m` apron** | **Metrica (3 matches)** | **`16`** | **`13`** | **`3`** | **`0`** | `(3.82, 5.25, 5.30, 3.40)` |
+
+- **Support policy choice (not tuned to held-out test positions):** Adopted GoalX's pre-existing Week 1 stadium run-off perimeter `Support = [-5, L + 5] × [-5, W + 5]` (`b4_support_margin_m = 5.0`), matching the documented `5.0 m` run-off threshold in `validate_tracking.py` and `docs/DATA_SCHEMA.md`.
+- The 16 Metrica records outside `±5.0 m` occur in `Sample_Game_2/P1` (`12`: 9 visible, 3 `in_fov_detector_miss`, 0 off-screen), `Sample_Game_2/P2` (`3`: all visible), and `Sample_Game_3/P2` (`1`: visible). Ground truth is **never** clipped or silently dropped; any target falling outside declared model support is explicitly counted and reported in `out_of_support_targets` and `out_of_support_rate`.
+
+### 4.2 Safe FOV-Complement Conditioning (`condition_gaussian_on_fov_complement`)
+- **No unsafe clipping fallback:** The previous last-resort fallback that clipped Gaussian samples to the apron without verifying `~in_fov` has been removed.
+- **Guaranteed feasibility:** Runs up to `max_attempts = 4` rounds of exact 3-component defensive mixture importance sampling (updating exact mixture weights across rounds) strictly filtered to `Support \ V_t_unclipped`. If random sampling yields `< 16` feasible points (e.g., narrow corner slivers), a deterministic geometric grid probe (`1.0 m`, then `0.25 m`) over `Support \ V_t_unclipped` supplies strictly feasible points weighted by target density `p(x)`.
+- **Explicit failure on empty complement:** If `V_t` covers the entire declared support, `condition_gaussian_on_fov_complement` raises `FeasibleRegionUnavailableError`, and `run_b4_ou_kalman_fov_complement` emits an explicit abstained `PredictionRecord` (`abstained=True`, `distribution_type="abstained_infeasible_complement"`, `abstention_reason="infeasible_fov_complement_support"`). Every returned particle is verified finite, inside `Support`, and strictly outside `V_t`.
+
+### 4.3 Consistent KDE/HDR Scoring Support & NLL Comparability
+- **Target predictive distribution (`B4`):** Truncated 2D Gaussian `p_B4(x) ∝ N(x; mu_B3, Sigma_B3) · 1[x ∈ Support \ V_t_unclipped]`, represented by `M = 256` resampled particles.
+- **KDE & HDR normalization domain:** `particle_kde_nll_and_hdr()` constructs its `2.5 m` numerical integration grid over the **exact same support** `Support \ V_t_unclipped` (`[-5, L + 5] × [-5, W + 5] \ V_t_unclipped`), including off-pitch apron cells, and normalizes `sum(p_grid) * cell_area = 1.0`.
+- **Out-of-support targets:** If `y ∉ Support`, `particle_kde_nll_and_hdr()` returns `(None, None, None, False)` and increments `out_of_support_targets` rather than assigning an invalid density; MDE, FDE, and Energy Score still include all predicted targets without discarding ground truth.
+- **NLL comparability caveat:** `kde_nll_in_support_nats` is a truncated, Silverman-bandwidth KDE approximation on `Support \ V_t_unclipped` and is **NOT directly comparable** on an apples-to-apples basis with the unbounded analytical Gaussian NLL (`gaussian_nll_nats` on `R^2`) from `B1–B3`. **Energy Score (2D CRPS, metres)** is the primary strictly proper cross-family scoring rule across all baselines.
+
+### 4.4 Explicit Oracle Interpretation of `B4_oracle_conditioned_fov_ablation`
+- `B4_oracle_conditioned_fov_ablation` receives **privileged oracle inputs**: both the exact synthetic missingness category (`camera_excluded_offscreen` vs. `in_fov_detector_miss`) and the exact simulated camera frustum `V_t`.
+- It is an **oracle-conditioned geometric ablation**, **not** a deployable camera-only estimator. Every `B4` `PredictionRecord` sets `uses_oracle_visibility_category = True` (whereas `B0–B3` set `False`).
+- `0.00%` sample FOV violation on `B4` is **constraint satisfaction by construction**, not evidence of real-world off-screen detection.
+- `B3_ou_kalman` remains the non-oracle OU-Kalman baseline; `B4`'s negative control on `in_fov_detector_miss` confirms in-FOV detector misses are never forced outside `V_t`.
 
 ---
 
-## 5. Evaluation Protocol, Tuning Discipline & Metrics
+## 5. Causal Baselines & Evaluation Protocol
 
-- **Primary (DFL 7-Match LOMO):** 7 leave-one-match-out folds. For each fold, `B1/B2/B3` hyperparameters are selected strictly on the 6 training matches by minimizing match-mean off-screen Energy Score (`age <= 10 s`). Across all 7 folds, tuning selected `B2: (W=0.6, gamma=0.35, q=0.6)` and `B3: (theta=0.35, sigma_a=2.0, sigma_meas=0.25)` unanimously, while `B1` selected `D=3.0` (4 folds) or `D=6.0` (3 folds).
-- **Secondary (Fortuna Düsseldorf Grouped Sensitivity):** Holds all 5 Fortuna Düsseldorf home matches (`J03WOH, J03WOY, J03WPY, J03WQQ, J03WR9`) together vs. the 2 non-Fortuna matches (`J03WMX, J03WN1`) in both train→test directions. Small-sample sensitivity check only, not population-level statistical evidence.
-- **External (Metrica Sports Zero-Shot):** Evaluates the DFL consensus parameters (`B1: D=3.0`, `B2: W=0.6, gamma=0.35, q=0.6`, `B3: theta=0.35, sigma_a=2.0, sigma_meas=0.25`) on all 3 Metrica matches (`Sample_Game_1`, `Sample_Game_2`, `Sample_Game_3`) with zero tuning on Metrica.
-- **Metrics:** Match-level aggregation (`mean ± std` across matches; never claiming frame-level statistical significance). Includes MDE, episode FDE, horizon-stratified error (`0.4, 1.0, 2.0, 3.0, 5.0, 8.0 s`), Energy Score (2D CRPS, proper across both Gaussians and particles), exact Gaussian NLL (`B1–B3`), explicitly defined Silverman-bandwidth 2D KDE NLL on `Pitch \ V_t` (`kde_nll_nats` for `B4`), 50%/80%/90% HDR coverage & area (exact chi-square ellipses for Gaussians; non-convex grid-KDE HDR for `B4`), point & sample FOV violation rates, outside-pitch rate, and step-speed `> 12 m/s` diagnostic.
+All methods operate causally at **5 Hz** on `obs_xy[:t+1]` only:
+- **B0 (`B0_abstain`):** Observation-only abstention (`0%` off-screen coverage, `0%` hallucination risk).
+- **B1 (`B1_last_observed`):** Last observed position + isotropic diffusion variance `sigma_obs^2 + 2 D * age`.
+- **B2 (`B2_windowed_damped_cv`):** Trailing weighted-OLS velocity (gap-trimmed `> 1.0 s`, clamped `<= 11 m/s` / `6 m/s^2`), exponentially damped `psi(age) = (1 - exp(-gamma * age)) / gamma`.
+- **B3 (`B3_ou_kalman`, non-oracle):** Exact continuous-time 2D OU-velocity Kalman filter (`dp = v dt`, `dv = -theta v dt + sigma_a dW_t`, exact decoupled Joseph-form scalar equivalence verified to `1e-11`).
+- **B4 (`B4_oracle_conditioned_fov_ablation`, oracle-conditioned):** B3 conditioned on `Support \ V_t_unclipped` for `camera_excluded_offscreen` only (`M = 256` particles).
+
+### Splits & Train-Only Tuning
+- **Primary (DFL 7-Match LOMO):** Hyperparameters tuned strictly on 6 training matches per fold minimizing match-mean Energy Score (`B2: W=0.6, gamma=0.35, q=0.6` and `B3: theta=0.35, sigma_a=2.0, sigma_meas=0.25` unanimous across all 7 folds; `B1: D=3.0` in 4 folds, `6.0` in 3 folds).
+- **Secondary (Fortuna Düsseldorf Grouped Sensitivity):** 5 Fortuna home matches vs. 2 non-Fortuna matches in both train→test directions. Small-sample sensitivity check only; not population-level statistical evidence.
+- **External (Metrica 3-Match Zero-Shot):** DFL consensus parameters evaluated without any Metrica tuning.
 
 ---
 
-## 6. Benchmark Results (`medium_broadcast`, `age <= 10 s`)
+## 6. Coverage Accounting (Unconditional vs. 10-Second Age Window)
 
-### 6.1 Primary: DFL 7-Match Leave-One-Match-Out (`camera_excluded_offscreen`)
+Scoring metrics in Section 7 evaluate predictions within the configured `<= 10.0 s` evidence-age window (`eval_stride = 2`). Because roughly half of all off-screen player frames persist beyond `10 s` (e.g., far-side goalkeepers and weak-side defenders), we report full target eligibility counts and excluded age distributions explicitly alongside conditional window coverage:
 
-| Method | Coverage | MDE (m) | FDE (m) | Energy Score (m) | NLL (nats) | 90% HDR Cov / Area | Point / Sample FOV Viol | Outside Pitch |
+| Split & Category | Total Eligible Targets | Within `<=10 s` Window (`%`) | Exceeds `>10 s` Window (`%`) | Cold-Start (`%`) | Infeasible Abstained | Excluded Age (`p50 / p90 / max`, s) | `B1–B4` Cond. Cov (`<=10s`, incl. cold) | `B1–B4` Overall Cov (All Eligible) | `B0` Overall Cov |
+|---|---:|---:|---:|---:|---:|---|---:|---:|---:|
+| DFL 7-Match `camera_excluded_offscreen` | `704,384` | `336,237` (`47.88%`) | `364,978` (`51.82%`) | `3,169` (`0.45%`) | `0` | `21.4–26.8 / 61.6–102.6 / 172.8–518.6` | `99.07%` (`100.0%` nonzero-hist) | `99.55%` | `0.00%` |
+| DFL 7-Match `in_fov_detector_miss` | `73,189` | `72,974` (`99.71%`) | `195` (`0.27%`) | `20` (`0.03%`) | `0` | — | `99.97%` (`100.0%` nonzero-hist) | `99.97%` | `0.00%` |
+| Metrica 3-Match `camera_excluded_offscreen` | `284,584` | `143,443` (`50.45%`) | `138,835` (`48.79%`) | `2,306` (`0.81%`) | `0` | `23.0–25.0 / 69.6–81.4 / 241.0–261.0` | `98.43%` (`100.0%` nonzero-hist) | `99.19%` | `0.00%` |
+
+---
+
+## 7. Revised Benchmark Results (`medium_broadcast`, `<= 10.0 s` Window, `±5.0 m` Support)
+
+### 7.1 Primary: DFL 7-Match Leave-One-Match-Out (`camera_excluded_offscreen`)
+
+| Method | MDE (m) | FDE (m) | Energy Score (m) | Gaussian NLL (nats) | Trunc. KDE NLL† (nats) | 90% HDR Cov / Area | Point / Sample FOV Viol | Out-of-Support |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| `B0_abstain` | `0.00%` | — | — | — | — | — | — | — |
-| `B1_last_observed` | `99.07%` | `7.20 ± 0.51` | `9.51 ± 0.80` | `5.27 ± 0.36` | `6.18 ± 0.16` (Gauss) | `86.2%` / `528 m²` | `19.9%` / `19.6%` | `0.39%` |
-| `B2_windowed_damped_cv` | `99.07%` | `4.81 ± 0.36` | `7.07 ± 0.59` | **`3.55 ± 0.24`** | **`5.19 ± 0.19`** (Gauss) | `93.3%` / `363 m²` | `3.6%` / `12.8%` | `0.96%` |
-| `B3_ou_kalman` | `99.07%` | `4.94 ± 0.38` | `7.19 ± 0.61` | `3.84 ± 0.20` | `5.41 ± 0.19` (Gauss) | `99.0%` / `842 m²` | `3.6%` / `14.9%` | `0.93%` |
-| `B4_ou_kalman_fov_complement`* | `99.07%` | **`4.80 ± 0.31`** | `7.45 ± 0.57` | `3.74 ± 0.19` | `5.39 ± 0.07` (KDE) | `97.3%` / `521 m²` | **`0.16%`** / **`0.00%`** | **`0.14%`** |
+| `B0_abstain` | — | — | — | — | — | — | — | `0` |
+| `B1_last_observed` | `7.20 ± 0.51` | `9.51 ± 0.80` | `5.27 ± 0.36` | `6.18 ± 0.16` | — | `86.2%` / `528 m²` | `19.9%` / `19.6%` | `0` |
+| `B2_windowed_damped_cv` | **`4.81 ± 0.36`** | **`7.07 ± 0.59`** | **`3.55 ± 0.24`** | **`5.19 ± 0.19`** | — | `93.3%` / **`363 m²`** | `3.6%` / `12.8%` | `0` |
+| `B3_ou_kalman` (non-oracle) | `4.94 ± 0.38` | `7.19 ± 0.61` | `3.84 ± 0.20` | `5.41 ± 0.19` | — | `99.0%` / `842 m²` | `3.6%` / `14.9%` | `0` |
+| `B4_oracle_conditioned_fov_ablation`* | `4.84 ± 0.32` | `7.50 ± 0.57` | `3.78 ± 0.19` | — | `5.44 ± 0.07`† | `97.6%` / `567 m²` | **`0.12%`** / **`0.00%`**‡ | `0` |
 
-*\*`B4` uses `uses_oracle_visibility_category=True`.*
+*\*Oracle-conditioned ablation (`uses_oracle_visibility_category=True` + exact `V_t`). †Truncated Silverman KDE NLL on `Support \ V_t`; not directly comparable to unbounded Gaussian NLL. ‡Constraint satisfaction by construction.*
 
 #### DFL LOMO Horizon-Stratified MDE (m, match mean ± std)
 
-| Horizon | `B1` | `B2` | `B3` | `B4` |
+| Horizon | `B1` | `B2` | `B3` | `B4` (Oracle Ablation) |
 |---:|---:|---:|---:|---:|
 | `0.4 s` | `0.83 ± 0.06` | **`0.21 ± 0.02`** | `0.26 ± 0.03` | `0.31 ± 0.02` |
 | `1.0 s` | `2.13 ± 0.15` | **`0.72 ± 0.06`** | `0.81 ± 0.07` | `0.86 ± 0.05` |
-| `2.0 s` | `4.15 ± 0.28` | **`1.94 ± 0.15`** | `2.06 ± 0.16` | `2.12 ± 0.15` |
-| `3.0 s` | `5.98 ± 0.40` | **`3.32 ± 0.24`** | `3.47 ± 0.25` | `3.52 ± 0.22` |
-| `5.0 s` | `9.01 ± 0.58` | **`6.04 ± 0.40`** | `6.20 ± 0.42` | `6.13 ± 0.37` |
-| `8.0 s` | `12.15 ± 0.87` | `9.24 ± 0.72` | `9.39 ± 0.74` | **`8.89 ± 0.53`** |
+| `2.0 s` | `4.15 ± 0.28` | **`1.94 ± 0.15`** | `2.06 ± 0.16` | `2.13 ± 0.14` |
+| `3.0 s` | `5.98 ± 0.40` | **`3.32 ± 0.24`** | `3.47 ± 0.25` | `3.54 ± 0.22` |
+| `5.0 s` | `9.01 ± 0.58` | **`6.04 ± 0.40`** | `6.20 ± 0.42` | `6.18 ± 0.39` |
+| `8.0 s` | `12.15 ± 0.87` | `9.24 ± 0.72` | `9.39 ± 0.74` | **`8.98 ± 0.59`** |
 
-### 6.2 DFL LOMO `in_fov_detector_miss` (Negative Control for FOV-Complement Guard)
+### 7.2 DFL LOMO `in_fov_detector_miss` (Negative Control for FOV-Complement Guard)
+`B4_oracle_conditioned_fov_ablation` reproduces `B3_ou_kalman` identically (`MDE 0.51 ± 0.03 m`, `FDE 0.52 ± 0.03 m`, `Gaussian NLL 1.39 ± 0.05 nats`, `90% HDR 99.1% / 20.8 m²`), confirming in-FOV detector misses are never pushed outside `V_t` (`B2: MDE 0.46 ± 0.03 m, NLL 1.54 nats`; `B1: MDE 1.15 ± 0.05 m`).
 
-| Method | Coverage | MDE (m) | Energy Score (m) | Gaussian NLL (nats) | 90% HDR Cov / Area |
-|---|---:|---:|---:|---:|---:|
-| `B0_abstain` | `0.00%` | — | — | — | — |
-| `B1_last_observed` | `99.97%` | `1.15 ± 0.05` | `1.10 ± 0.08` | `3.40 ± 0.26` | `98.9%` / `76.0 m²` |
-| `B2_windowed_damped_cv` | `99.97%` | **`0.46 ± 0.03`** | `0.48 ± 0.02` | `1.54 ± 0.02` | `99.0%` / `19.3 m²` |
-| `B3_ou_kalman` | `99.97%` | `0.51 ± 0.03` | **`0.48 ± 0.02`** | **`1.39 ± 0.05`** | `99.1%` / `20.8 m²` |
-| `B4_ou_kalman_fov_complement`* | `99.97%` | `0.51 ± 0.03` | `0.48 ± 0.02` | `1.39 ± 0.05` | `99.1%` / `20.8 m²` |
+### 7.3 Secondary: Fortuna Düsseldorf Grouped Sensitivity (Small-Sample Check)
 
-`B4` matches `B3` identically on `in_fov_detector_miss`, verifying that in-FOV missed players are never pushed outside the viewport.
-
-### 6.3 Secondary: Fortuna Düsseldorf Grouped Sensitivity (Small-Sample Check)
-
-| Split Direction | `B1` MDE / ES | `B2` MDE / ES | `B3` MDE / ES | `B4` MDE / ES (FOV viol) |
+| Split Direction | `B1` MDE / ES | `B2` MDE / ES | `B3` MDE / ES | `B4` (Oracle) MDE / ES (Sample FOV Viol) |
 |---|---:|---:|---:|---:|
-| Train 2 non-Fortuna → Test 5 Fortuna | `7.43 / 5.43 m` | `4.94 / 3.65 m` | `5.09 / 3.92 m` | `4.90 / 3.81 m` (`0.0%`) |
-| Train 5 Fortuna → Test 2 non-Fortuna | `6.63 / 4.87 m` | `4.46 / 3.32 m` | `4.57 / 3.63 m` | `4.55 / 3.58 m` (`0.0%`) |
+| Train 2 non-Fortuna → Test 5 Fortuna | `7.43 / 5.43 m` | **`4.94 / 3.65 m`** | `5.09 / 3.92 m` | `4.95 / 3.85 m` (`0.00%`‡) |
+| Train 5 Fortuna → Test 2 non-Fortuna | `6.63 / 4.87 m` | **`4.46 / 3.32 m`** | `4.57 / 3.63 m` | `4.58 / 3.62 m` (`0.00%`‡) |
 
-### 6.4 External: Metrica Sports 3-Match Zero-Shot (`camera_excluded_offscreen`, no Metrica tuning)
+### 7.4 External: Metrica Sports 3-Match Zero-Shot (`camera_excluded_offscreen`, no Metrica tuning)
 
-| Method | MDE (m) | FDE (m) | Energy Score (m) | 8.0 s MDE (m) | 90% HDR Cov / Area | Sample FOV Viol |
-|---|---:|---:|---:|---:|---:|---:|
-| `B1_last_observed` | `6.50 ± 0.17` | `8.52 ± 0.27` | `4.76 ± 0.12` | `11.03 ± 0.34` | `84.7%` / `363 m²` | `18.41%` |
-| `B2_windowed_damped_cv` | **`4.18 ± 0.04`** | **`6.14 ± 0.14`** | **`3.16 ± 0.04`** | `8.18 ± 0.09` | `95.3%` / `354 m²` | `13.03%` |
-| `B3_ou_kalman` | `4.30 ± 0.04` | `6.26 ± 0.14` | `3.50 ± 0.04` | `8.32 ± 0.11` | `99.5%` / `817 m²` | `15.15%` |
-| `B4_ou_kalman_fov_complement`* | `4.28 ± 0.12` | `6.72 ± 0.20` | `3.45 ± 0.06` | **`7.99 ± 0.23`** | `98.3%` / `494 m²` | **`0.00%`** |
+| Method | MDE (m) | FDE (m) | Energy Score (m) | 8.0 s MDE (m) | Gaussian / Trunc. KDE NLL (nats) | 90% HDR Cov / Area | Sample FOV Viol | Out-of-Support |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `B1_last_observed` | `6.50 ± 0.17` | `8.52 ± 0.27` | `4.76 ± 0.12` | `11.03 ± 0.34` | `5.89 ± 0.07` (G) | `84.7%` / `363 m²` | `18.41%` | `0` |
+| `B2_windowed_damped_cv` | **`4.18 ± 0.04`** | **`6.14 ± 0.14`** | **`3.16 ± 0.04`** | `8.18 ± 0.09` | **`4.88 ± 0.03`** (G) | `95.3%` / **`354 m²`** | `13.03%` | `0` |
+| `B3_ou_kalman` (non-oracle) | `4.30 ± 0.04` | `6.26 ± 0.14` | `3.50 ± 0.04` | `8.32 ± 0.11` | `5.12 ± 0.04` (G) | `99.5%` / `817 m²` | `15.15%` | `0` |
+| `B4_oracle_conditioned_fov_ablation`* | `4.32 ± 0.10` | `6.76 ± 0.16` | `3.49 ± 0.05` | **`8.07 ± 0.17`** | `5.32 ± 0.04` (KDE†) | `98.4%` / `541 m²` | **`0.00%`**‡ | `0` |
 
-### 6.5 Camera Policy Sensitivity (`DFL-MAT-J03WMX`)
+### 7.5 Camera Policy Sensitivity (`DFL-MAT-J03WMX`)
 
-| Policy | Off-Screen % | `B3` MDE / ES / Sample FOV Viol | `B4` MDE / ES / Sample FOV Viol |
+| Policy | Off-Screen % | `B3` MDE / ES / Sample FOV Viol | `B4` (Oracle) MDE / ES / Sample FOV Viol / OOS |
 |---|---:|---:|---:|
-| `tight_follow` | `46.39%` | `5.65 / 4.24 m / 10.6%` | `5.53 / 4.18 m / 0.0%` |
-| `medium_broadcast` | `30.75%` | `4.89 / 3.77 m / 13.2%` | `4.85 / 3.74 m / 0.0%` |
-| `wide_tactical` | `15.30%` | `3.74 / 3.20 m / 17.0%` | `3.94 / 3.20 m / 0.0%` |
-| `high_lag_broadcast` | `32.07%` | `4.76 / 3.75 m / 15.3%` | `4.75 / 3.71 m / 0.0%` |
+| `tight_follow` | `46.39%` | `5.65 / 4.24 m / 10.6%` | `5.58 / 4.23 m / 0.0% / 0` |
+| `medium_broadcast` | `30.75%` | `4.89 / 3.77 m / 13.2%` | `4.90 / 3.78 m / 0.0% / 0` |
+| `wide_tactical` | `15.30%` | `3.74 / 3.20 m / 17.0%` | `3.98 / 3.24 m / 0.0% / 0` |
+| `high_lag_broadcast` | `32.07%` | `4.76 / 3.75 m / 15.3%` | `4.78 / 3.74 m / 0.0% / 0` |
 
 ---
 
-## 7. Visual Diagnostics & Candid Failure Cases
+## 8. Metric-by-Metric Interpretation & Known Limitations
 
-All 7 visual diagnostics were generated under Git-ignored `data/external/normalized/week2_outputs/plots/`:
-1. `01_projective_frustum_dfl_j03wmx.png` — DFL `J03WMX` projective trapezoid with distinct visible, in-FOV-miss, and off-screen markers.
-2. `02_projective_frustum_metrica_g1.png` — Metrica `Sample_Game_1` projective trapezoid verifying cross-dataset coordinate consistency.
-3. `03_camera_pan_zoom_lag.png` — 45 s causal camera pan lag behind ball X and smooth penalty-box zoom tightening.
-4. `04_offscreen_distribution_b3_vs_b4.png` — B3 90% Gaussian ellipse spilling into `V_t` vs. B4 `M=256` particles cleanly carved out at the frustum boundary.
-5. `05_episode_b1_b4_comparison.png` — 3.0 s exit/re-entry trajectory (`DFL-OBJ-J01BGM`, `9.3 m` displacement), including the subtle pre-re-entry boundary repulsion effect on B4 right before the camera sweeps back over the player.
-6. `06_failure_case_offscreen_turn.png` — **Candid failure case:** `DFL-OBJ-J01APO` executes an unobserved `36.3 m` transition sprint over `6.4 s`; all single-player kinematic baselines (`B2=22.8 m`, `B3=24.1 m`, `B4=25.4 m`) decay toward midfield while the player reaches the opposite box. This quantifies why pure kinematics cannot resolve tactical counter-attack runs and establishes the target gap for Week 4.
-7. `07_horizon_error_and_calibration.png` — Horizon-stratified DFL LOMO MDE and empirical HDR calibration-vs-sharpness comparison.
-
----
-
-## 8. Known Limitations & Candid Observations
-
-1. **Grid boundary hit on `B2` and `B3`:** In Week 2's coarse grid, `B3` unanimously chose the lowest acceleration-noise candidate (`sigma_a = 2.0 m/s^{3/2}`), leaving `B3` noticeably over-dispersed at long horizons (`99.0%` empirical 90%-HDR coverage with `842 m²` area vs. `B2`'s sharper `363 m²` and lower Energy Score `3.55 m` vs. `3.84 m`). Expanding the `sigma_a` grid downward in Week 3/4 will tighten `B3`/`B4` probabilistic sharpness.
-2. **Short-horizon boundary repulsion in `B4`:** Right after a player exits the viewport (`0.4–2.0 s`), truncating a Gaussian centered near the FOV edge shifts the posterior mean slightly away from the boundary (`B4` `0.4 s` MDE `0.31 m` vs. `B3` `0.26 m`), and under `wide_tactical` (`15.3%` off-screen, mostly hovering near the edge) or Metrica `Sample_Game_3`, this slightly raises mean point MDE even though `B4` eliminates all `13%–17%` sample FOV violations and wins decisively at long horizons (`8.0 s` MDE `8.89 m` DFL / `7.99 m` Metrica).
-3. **Non-convex mean-in-hole (`0.16%` point FOV violation):** Even when `100%` of `B4` particles lie strictly outside `V_t` (`sample_fov_violation_rate = 0.00%`), the Euclidean mean of a split multimodal distribution around `V_t` can occasionally fall inside the convex camera hole (`0.16%` of cases) — confirming why downstream consumers must use the particle/KDE representation rather than collapsing to a point mean.
-4. **Re-entry step-speed diagnostic (`~11%` > `12 m/s` on DFL offscreen):** At `eval_stride=2` (`0.4 s`), brief 1-frame visible re-observations occurring between two strided off-screen evaluations snap the filter state back to the observed location across `0.4 s`, producing implied speeds `> 12 m/s`; this reflects observation re-entry updates rather than internal prediction instability.
-5. **Oracle visibility flag in `B4`:** Real broadcast video cannot deterministically separate `camera_excluded_offscreen` from `in_fov_detector_miss` without a detector + homography visibility model; `B4`'s `uses_oracle_visibility_category=True` flag keeps this assumption explicit.
-6. **Small match sample:** 7 DFL matches (5 sharing Fortuna Düsseldorf) and 3 Metrica matches cannot support population-level significance claims.
+- **MDE:** `B2_windowed_damped_cv` achieves the lowest overall MDE on both DFL LOMO (`4.81 ± 0.36 m`) and Metrica zero-shot (`4.18 ± 0.04 m`), and leads every short-to-mid horizon (`0.4–5.0 s`). `B4_oracle_conditioned_fov_ablation` improves over its non-oracle `B3` parent on DFL (`4.84 m` vs `4.94 m`) and achieves the lowest `8.0 s` MDE (`8.98 m` DFL / `8.07 m` Metrica), but is **not** universally better than `B2` (nor even `B3` on Metrica `Sample_Game_3` or `wide_tactical`, where short-horizon FOV boundary repulsion increases mean error slightly).
+- **FDE:** `B2` leads on both DFL (`7.07 m`) and Metrica (`6.14 m`); `B4`'s episode-end FDE (`7.50 m` DFL / `6.76 m` Metrica) is higher than `B3` (`7.19 m` / `6.26 m`) because right before a player re-enters the advancing camera frustum, FOV-complement conditioning pushes the posterior mean away from the approaching viewport edge (visible in `05_episode_b1_b4_comparison.png`).
+- **Energy Score (primary cross-family proper score):** `B2` leads cleanly on both DFL (`3.55 ± 0.24 m`) and Metrica (`3.16 ± 0.04 m`). `B4` improves modestly over `B3` (`3.78 vs 3.84 m` DFL; `3.49 vs 3.50 m` Metrica), largely because `B3`'s Week 2 grid lower bound `sigma_a = 2.0` left `B3` over-dispersed at long horizons.
+- **NLL / KDE NLL:** Among unbounded analytical Gaussians, `B2` leads DFL (`5.19 nats`) and Metrica (`4.88 nats`) on off-screen targets, while `B3` leads on short `in_fov_detector_miss` bursts (`1.39 vs 1.54 nats`). `B4`'s truncated `kde_nll_in_support_nats` (`5.44 nats` DFL, `5.32 nats` Metrica) is strictly normalized on `Support \ V_t` and reported separately without apples-to-apples comparison to `B1–B3`.
+- **HDR Calibration & Sharpness:** `B2` produces the sharpest well-calibrated 90% HDR (`93.3%` coverage / `363 m²` DFL; `95.3%` / `354 m²` Metrica). `B4` reduces `B3`'s over-dispersed 90% HDR area by `32.7%` (`842 → 567 m²` DFL; `817 → 541 m²` Metrica) while keeping coverage close to nominal (`97.6%` / `98.4%`).
+- **FOV Constraint Satisfaction:** `B4`'s `0.00%` sample FOV violation (vs. `12.8%–19.6%` for `B1–B3`) is constraint satisfaction by construction given oracle visibility + frustum; residual `0.12%–0.14%` point-mean FOV violation reflects non-convex bimodal posterior means falling inside `V_t`.
+- **Candid failure case (`06_failure_case_offscreen_turn.png`):** `DFL-OBJ-J01APO` executes a `36.3 m` unobserved transition sprint over `6.4 s`; all kinematic baselines fail by `22–26 m`, quantifying the tactical-context gap targeted in Week 4.
+- **Sample-size caution:** 7 DFL matches (5 sharing Fortuna Düsseldorf) and 3 Metrica matches cannot support population-level significance claims.
 
 ---
 
 ## 9. Exact Reproduction Commands
 
 ```powershell
-# 1. Run Week 2 unit, causality, geometry, and FOV-complement tests
+# 1. Run Week 2 unit, causality, geometry, sampler-safety, support, oracle, and coverage tests
 .\.venv312\Scripts\python.exe -m pytest -v research/real_data/evaluation/test_week2.py
 
 # 2. Run the full Week 2 benchmark (7 DFL LOMO + Fortuna grouped + 3 Metrica zero-shot + 4-policy check)

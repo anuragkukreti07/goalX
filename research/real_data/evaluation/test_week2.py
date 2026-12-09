@@ -20,6 +20,9 @@ from baselines.kinematic import (
     B2Config,
     B3Config,
     B4Config,
+    B4_METHOD_ID,
+    FeasibleRegionUnavailableError,
+    condition_gaussian_on_fov_complement,
     ou_discrete_matrices,
     run_b0_abstain,
     run_b1_last_observed,
@@ -29,6 +32,7 @@ from baselines.kinematic import (
 )
 from evaluation.week2_metrics import (
     energy_score_from_samples,
+    evaluate_predictions_for_match,
     gaussian_hdr_coverage_and_area,
     gaussian_nll_2d,
     particle_kde_nll_and_hdr,
@@ -224,8 +228,8 @@ def test_b4_respects_in_fov_detector_miss_and_enforces_camera_excluded_complemen
         in_fov = points_in_polygon(rec.samples_xy, cam_states[k].unclipped_polygon_pitch)
         assert float(np.mean(in_fov)) == 0.0, "Camera-excluded B4 samples violated FOV complement!"
         assert float(np.mean(points_in_polygon(rec.samples_xy, cam_states[k].visible_polygon_pitch))) == 0.0
-        assert np.all(rec.samples_xy[:, 0] >= -2.0) and np.all(rec.samples_xy[:, 0] <= 107.0)
-        assert np.all(rec.samples_xy[:, 1] >= -2.0) and np.all(rec.samples_xy[:, 1] <= 70.0)
+        assert np.all(rec.samples_xy[:, 0] >= -5.0) and np.all(rec.samples_xy[:, 0] <= 110.0)
+        assert np.all(rec.samples_xy[:, 1] >= -5.0) and np.all(rec.samples_xy[:, 1] <= 73.0)
 
 
 def test_goalkeeper_slightly_behind_goal_line_inside_camera_is_visible():
@@ -317,8 +321,9 @@ def test_metrics_and_contract_sanity():
     es = energy_score_from_samples(y, samps)
     assert es > 0.0 and math.isfinite(es)
 
-    poly = ProjectiveCamera(aim_x_m=15.0, aim_y_m=34.0, hfov_deg=35.0).visible_ground_polygon(clip_to_pitch=True)
-    knll, kcov, karea = particle_kde_nll_and_hdr(y, samps, poly)
+    poly = ProjectiveCamera(aim_x_m=15.0, aim_y_m=34.0, hfov_deg=35.0).visible_ground_polygon(clip_to_pitch=False)
+    knll, kcov, karea, in_sup = particle_kde_nll_and_hdr(y, samps, poly, pitch_margin_m=5.0)
+    assert in_sup is True and knll is not None and kcov is not None and karea is not None
     assert math.isfinite(knll) and karea["90"] >= karea["50"] > 0
 
     # CausalProvenance violation must raise explicitly
@@ -360,3 +365,206 @@ def test_invariant3_no_future_event_inputs_and_b0_abstention_coverage():
     )
     assert all(not r.abstained for r in b0[:4])
     assert all(r.abstained and r.mean_xy is None for r in b0[4:])
+
+
+# ---- Week 2 QA Closure Regression Tests ----
+
+def _assert_valid_conditioned_output(
+    mean: np.ndarray,
+    cov: np.ndarray,
+    pts: np.ndarray,
+    weights: np.ndarray,
+    forbidden_poly: np.ndarray,
+    *,
+    pitch_l: float = 105.0,
+    pitch_w: float = 68.0,
+    margin: float = 5.0,
+) -> None:
+    assert np.all(np.isfinite(pts)) and pts.ndim == 2 and pts.shape[1] == 2
+    assert np.all(pts[:, 0] >= -margin - 1e-9) and np.all(pts[:, 0] <= pitch_l + margin + 1e-9)
+    assert np.all(pts[:, 1] >= -margin - 1e-9) and np.all(pts[:, 1] <= pitch_w + margin + 1e-9)
+    assert not np.any(points_in_polygon(pts, forbidden_poly)), "Particles violated forbidden FOV polygon"
+    assert np.all(np.isfinite(weights)) and np.all(weights >= 0.0)
+    assert abs(float(np.sum(weights)) - 1.0) <= 1e-6
+    assert mean.shape == (2,) and np.all(np.isfinite(mean))
+    assert cov.shape == (2, 2) and np.all(np.isfinite(cov))
+    assert float(np.min(np.linalg.eigvalsh(0.5 * (cov + cov.T)))) >= -1e-9
+
+
+def test_sampler_failure_modes_tiny_sliver_full_cover_and_multimodal():
+    """Verify safe conditioning across normal, nearly-full, tiny-sliver, full-cover, and multimodal FOVs."""
+    rng = np.random.default_rng(2026)
+    cov = np.diag([25.0, 25.0])
+
+    # 1. Normal camera policy
+    normal_poly = ProjectiveCamera(aim_x_m=52.5, aim_y_m=34.0, hfov_deg=42.0).visible_ground_polygon(clip_to_pitch=False)
+    res_norm = condition_gaussian_on_fov_complement(np.array([52.5, 34.0]), cov, normal_poly, pitch_margin_m=5.0, rng=rng)
+    _assert_valid_conditioned_output(*res_norm, normal_poly, margin=5.0)
+
+    # 2. Nearly full coverage leaving a 4m strip on the right apron (x in [106, 110])
+    nearly_full = np.array([[-10.0, -10.0], [106.0, -10.0], [106.0, 80.0], [-10.0, 80.0]], dtype=np.float64)
+    res_near = condition_gaussian_on_fov_complement(np.array([52.5, 34.0]), cov, nearly_full, pitch_margin_m=5.0, rng=rng)
+    _assert_valid_conditioned_output(*res_near, nearly_full, margin=5.0)
+    assert np.all(res_near[2][:, 0] > 106.0)
+
+    # 3. Very small feasible corner sliver (x in [107, 110], y in [70, 73]) -> exercises deterministic grid fallback
+    sliver_poly = np.array([[-10.0, -10.0], [107.0, -10.0], [107.0, 70.0], [120.0, 70.0], [120.0, 80.0], [-10.0, 80.0]], dtype=np.float64)
+    # Convex rectangle covering everything except x > 107.5
+    tiny_sliver_fov = np.array([[-10.0, -10.0], [107.5, -10.0], [107.5, 80.0], [-10.0, 80.0]], dtype=np.float64)
+    res_sliver = condition_gaussian_on_fov_complement(np.array([100.0, 34.0]), np.diag([4.0, 4.0]), tiny_sliver_fov, pitch_margin_m=5.0, rng=rng)
+    _assert_valid_conditioned_output(*res_sliver, tiny_sliver_fov, margin=5.0)
+    assert np.all(res_sliver[2][:, 0] > 107.5)
+
+    # 4. Full coverage of entire declared support [-5, 110] x [-5, 73] -> MUST raise explicitly, NEVER return invalid particles!
+    full_cover_poly = np.array([[-20.0, -20.0], [130.0, -20.0], [130.0, 90.0], [-20.0, 90.0]], dtype=np.float64)
+    with pytest.raises(FeasibleRegionUnavailableError):
+        condition_gaussian_on_fov_complement(np.array([52.5, 34.0]), cov, full_cover_poly, pitch_margin_m=5.0, rng=rng)
+
+    # Verify run_b4 handles infeasible complement by emitting an explicit abstained record (not invalid particles!)
+    fids = np.arange(4, dtype=np.int64)
+    ts = fids * 0.2
+    obs = np.array([[52.5, 34.0], [52.5, 34.0], [np.nan, np.nan], [np.nan, np.nan]], dtype=np.float64)
+    cats = np.array([VIS_VISIBLE_DETECTED, VIS_VISIBLE_DETECTED, VIS_CAMERA_EXCLUDED, VIS_CAMERA_EXCLUDED], dtype=object)
+    base_cam = simulate_camera_trajectory(fids, ts, np.tile([52.5, 34.0], (4, 1)), np.ones(4, dtype=bool), DEFAULT_CAMERA_POLICIES["medium_broadcast"], seed=1)
+    for cs in base_cam:
+        cs.unclipped_polygon_pitch = full_cover_poly
+    b4_infeas = run_b4_ou_kalman_fov_complement(
+        match_id="M", period=1, entity_id="E1", frame_ids=fids, timestamps_s=ts, obs_xy=obs, visibility_categories=cats, camera_states=base_cam
+    )
+    for k in (2, 3):
+        assert b4_infeas[k].abstained is True
+        assert b4_infeas[k].mean_xy is None and b4_infeas[k].samples_xy is None
+        assert b4_infeas[k].distribution_type == "abstained_infeasible_complement"
+        assert b4_infeas[k].uses_oracle_visibility_category is True
+
+    # 5. Multimodal feasible region: wide central strip splits Gaussian into left (<35m) and right (>70m) modes
+    center_fov = np.array([[35.0, -10.0], [70.0, -10.0], [70.0, 80.0], [35.0, 80.0]], dtype=np.float64)
+    res_multi = condition_gaussian_on_fov_complement(
+        np.array([52.5, 34.0]), np.diag([400.0, 100.0]), center_fov, pitch_margin_m=5.0, n_particles=256, rng=rng
+    )
+    _assert_valid_conditioned_output(*res_multi, center_fov, margin=5.0)
+    left_frac = float(np.mean(res_multi[2][:, 0] < 35.0))
+    right_frac = float(np.mean(res_multi[2][:, 0] > 70.0))
+    assert left_frac > 0.25 and right_frac > 0.25, f"Expected bimodal split, got left={left_frac}, right={right_frac}"
+
+
+def test_kde_hdr_support_consistency_and_out_of_support_reporting():
+    """Verify KDE/HDR normalizes on [-margin, L+margin]x[-margin, W+margin] \\ V_t and reports out-of-support targets."""
+    fov = np.array([[30.0, -10.0], [80.0, -10.0], [80.0, 80.0], [30.0, 80.0]], dtype=np.float64)
+    rng = np.random.default_rng(17)
+    # Samples concentrated in the left off-pitch apron x in [-4.5, -1.5] (inside +/-5m support, outside [0, 105])
+    samps = np.column_stack([rng.uniform(-4.5, -1.5, size=128), rng.uniform(30.0, 38.0, size=128)])
+
+    # Target inside +/-5m apron (x = -3.0 m) MUST be representable and yield finite NLL & valid HDR!
+    y_apron = np.array([-3.0, 34.0])
+    nll_in, hcov_in, harea_in, is_in = particle_kde_nll_and_hdr(y_apron, samps, fov, pitch_margin_m=5.0)
+    assert is_in is True and nll_in is not None and math.isfinite(nll_in)
+    assert hcov_in is not None and hcov_in["90"] is True
+    assert harea_in is not None and harea_in["90"] >= harea_in["50"] > 0.0
+
+    # Target strictly outside +/-5m support (x = -6.5 m) MUST be flagged out-of-support (not hidden or bogus density!)
+    y_oos = np.array([-6.5, 34.0])
+    nll_out, hcov_out, harea_out, is_in_oos = particle_kde_nll_and_hdr(y_oos, samps, fov, pitch_margin_m=5.0)
+    assert is_in_oos is False and nll_out is None and hcov_out is None and harea_out is None
+
+
+def test_oracle_flag_present_on_b4_and_absent_on_b0_to_b3():
+    """Verify uses_oracle_visibility_category is True on B4 (all states) and False on B0-B3."""
+    fids, ts, ball, bobs = _synthetic_ball_timeline(15)
+    cams = simulate_camera_trajectory(fids, ts, ball, bobs, DEFAULT_CAMERA_POLICIES["medium_broadcast"], seed=9)
+    obs = np.full((15, 2), np.nan, dtype=np.float64)
+    obs[2:6] = np.array([25.0, 34.0])
+    cats = np.array(
+        [VIS_CAMERA_EXCLUDED] * 2
+        + [VIS_VISIBLE_DETECTED] * 4
+        + [VIS_IN_FOV_DETECTOR_MISS] * 3
+        + [VIS_CAMERA_EXCLUDED] * 6,
+        dtype=object,
+    )
+    non_oracle = [
+        run_b0_abstain(match_id="M", period=1, entity_id="E1", frame_ids=fids, timestamps_s=ts, obs_xy=obs, visibility_categories=cats),
+        run_b1_last_observed(match_id="M", period=1, entity_id="E1", frame_ids=fids, timestamps_s=ts, obs_xy=obs, visibility_categories=cats),
+        run_b2_windowed_damped_cv(match_id="M", period=1, entity_id="E1", frame_ids=fids, timestamps_s=ts, obs_xy=obs, visibility_categories=cats),
+        run_b3_ou_kalman(match_id="M", period=1, entity_id="E1", frame_ids=fids, timestamps_s=ts, obs_xy=obs, visibility_categories=cats),
+    ]
+    for preds in non_oracle:
+        assert all(r.uses_oracle_visibility_category is False for r in preds)
+
+    b4 = run_b4_ou_kalman_fov_complement(
+        match_id="M", period=1, entity_id="E1", frame_ids=fids, timestamps_s=ts, obs_xy=obs, visibility_categories=cats, camera_states=cams
+    )
+    assert all(r.uses_oracle_visibility_category is True for r in b4)
+    assert all(r.method_id == B4_METHOD_ID for r in b4)
+
+
+def test_coverage_reporting_separates_overall_conditional_cold_start_and_exceeds_age():
+    """Verify evaluate_predictions_for_match reports overall vs conditional coverage, cold-start, excluded ages, and OOS."""
+    # Timeline at 1 Hz (0..15 s): steps 0-1 cold-start offscreen; step 2 visible; steps 3-15 offscreen (ages 1..13 s)
+    fids = np.arange(16, dtype=np.int64)
+    ts = fids.astype(np.float64)
+    ball = np.tile(np.array([90.0, 34.0]), (16, 1))
+    cams = simulate_camera_trajectory(fids, ts, ball, np.ones(16, dtype=bool), DEFAULT_CAMERA_POLICIES["tight_follow"], seed=3)
+    obs = np.full((16, 2), np.nan, dtype=np.float64)
+    obs[2] = np.array([15.0, 34.0])
+    cats = np.array([VIS_CAMERA_EXCLUDED] * 2 + [VIS_VISIBLE_DETECTED] + [VIS_CAMERA_EXCLUDED] * 13, dtype=object)
+
+    b4_recs = run_b4_ou_kalman_fov_complement(
+        match_id="M", period=1, entity_id="E1", frame_ids=fids, timestamps_s=ts, obs_xy=obs, visibility_categories=cats, camera_states=cams
+    )
+    # Build GT lookup with 1 target strictly outside +/-5 m support at frame 5 (x = -7.0 m)
+    gt_lookup = {}
+    off_recs = []
+    for k, rec in enumerate(b4_recs):
+        if cats[k] == VIS_CAMERA_EXCLUDED:
+            gt_lookup[(int(fids[k]), "E1")] = np.array([-7.0, 34.0]) if k == 5 else np.array([15.0, 34.0])
+            off_recs.append(rec)
+    cam_by_fid = {cs.frame_id: cs for cs in cams}
+
+    res = evaluate_predictions_for_match(off_recs, gt_lookup, cam_by_fid, max_age_s=10.0)[VIS_CAMERA_EXCLUDED]
+    assert res["total_eligible_targets"] == 15
+    assert res["cold_start_targets"] == 2
+    assert res["within_age_window_targets"] == 10  # ages 1..10 s
+    assert res["exceeds_age_window_targets"] == 3  # ages 11, 12, 13 s
+    assert res["predicted_targets_within_age_window"] == 10
+    assert res["predicted_targets_all_eligible"] == 13
+    assert res["conditional_prediction_coverage_within_age_window"] == pytest.approx(10 / 12, abs=1e-5)
+    assert res["within_age_window_nonzero_history_coverage"] == pytest.approx(1.0)
+    assert res["overall_prediction_coverage_all_eligible"] == pytest.approx(13 / 15, abs=1e-5)
+    assert res["excluded_age_distribution_s"]["count"] == 3
+    assert res["excluded_age_distribution_s"]["min"] == pytest.approx(11.0)
+    assert res["excluded_age_distribution_s"]["max"] == pytest.approx(13.0)
+    assert res["out_of_support_targets"] == 1
+    assert res["out_of_support_rate"] == pytest.approx(0.1)
+
+
+def test_decoupled_ou_kalman_matches_4x4_matrix_formulation():
+    """Verify fast decoupled scalar run_b3_ou_kalman matches explicit 4x4 Joseph-form OU-Kalman to 1e-11."""
+    ts = np.array([0.0, 0.2, 0.4, 0.9, 1.1, 1.5, 2.5, 4.0], dtype=np.float64)
+    fids = np.arange(len(ts), dtype=np.int64)
+    obs = np.array(
+        [[10.0, 20.0], [11.2, 20.5], [np.nan, np.nan], [14.5, 22.1], [15.0, 22.8], [np.nan, np.nan], [np.nan, np.nan], [np.nan, np.nan]],
+        dtype=np.float64,
+    )
+    cats = np.array([VIS_VISIBLE_DETECTED if np.all(np.isfinite(p)) else VIS_CAMERA_EXCLUDED for p in obs], dtype=object)
+    cfg = B3Config(theta=0.45, sigma_a=2.7, sigma_meas=0.35, init_vel_std_mps=4.0)
+    preds = run_b3_ou_kalman(match_id="M", period=1, entity_id="E1", frame_ids=fids, timestamps_s=ts, obs_xy=obs, visibility_categories=cats, cfg=cfg)
+
+    # Independent 4x4 reference Joseph-form Kalman filter
+    H = np.array([[1, 0, 0, 0], [0, 1, 0, 0]], dtype=np.float64)
+    R = np.eye(2) * (cfg.sigma_meas ** 2)
+    I4 = np.eye(4)
+    x = np.array([obs[0, 0], obs[0, 1], 0.0, 0.0], dtype=np.float64)
+    P = np.diag([cfg.sigma_meas ** 2, cfg.sigma_meas ** 2, cfg.init_vel_std_mps ** 2, cfg.init_vel_std_mps ** 2])
+    assert np.allclose(preds[0].mean_xy, x[:2], atol=1e-11)
+    assert np.allclose(preds[0].cov_xy, P[:2, :2], atol=1e-11)
+    for k in range(1, len(ts)):
+        F, Q = ou_discrete_matrices(float(ts[k] - ts[k - 1]), cfg.theta, cfg.sigma_a)
+        x = F @ x
+        P = 0.5 * ((F @ P @ F.T + Q) + (F @ P @ F.T + Q).T)
+        if np.all(np.isfinite(obs[k])):
+            S = H @ P @ H.T + R
+            K = P @ H.T @ np.linalg.inv(S)
+            x = x + K @ (obs[k] - H @ x)
+            P = (I4 - K @ H) @ P @ (I4 - K @ H).T + K @ R @ K.T
+        assert np.allclose(preds[k].mean_xy, x[:2], atol=1e-11)
+        assert np.allclose(preds[k].cov_xy, P[:2, :2], atol=1e-11)

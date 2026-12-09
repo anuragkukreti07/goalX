@@ -23,6 +23,7 @@ from baselines.kinematic import (
     B2Config,
     B3Config,
     B4Config,
+    B4_METHOD_ID,
     run_b0_abstain,
     run_b1_last_observed,
     run_b2_windowed_damped_cv,
@@ -187,7 +188,7 @@ def _evaluate_method_on_match(
                     cfg=params,  # type: ignore[arg-type]
                     emit_mask=eval_mask,
                 )
-            elif method == "B4_ou_kalman_fov_complement":
+            elif method == B4_METHOD_ID:
                 recs = run_b4_ou_kalman_fov_complement(
                     match_id=prep.match_id, period=pdata.period, entity_id=eid,
                     frame_ids=fids, timestamps_s=ts, obs_xy=o_xy, visibility_categories=v_cats,
@@ -199,10 +200,9 @@ def _evaluate_method_on_match(
             else:
                 raise ValueError(f"Unknown method: {method}")
 
-            # Score ONLY unobserved targets with valid GT and bounded evidence age <= max_age_s
+            # Pass ALL eligible missing targets (including cold-start and > max_age_s) so
+            # evaluate_predictions_for_match reports both overall and age-windowed coverage.
             for rec in recs:
-                if rec.evidence_age_s is not None and rec.evidence_age_s > max_age_s:
-                    continue
                 gt_lookup[(rec.frame_id, rec.entity_id)] = gt_by_fid[rec.frame_id]
                 all_records.append(rec)
 
@@ -212,6 +212,7 @@ def _evaluate_method_on_match(
         cam_lookup,
         horizons_s=horizons_s,
         horizon_tol_s=horizon_tol_s,
+        max_age_s=max_age_s,
         compute_hdr_and_kde=compute_hdr_and_kde,
     )
 
@@ -283,13 +284,15 @@ def _tune_on_train_matches(
                     best_b3_score = mean_sc
                     best_b3 = cand
 
+    b4_margin = float(cfg.get("b4_support_margin_m", 5.0))
     return {
         "B1_last_observed": best_b1,
         "B2_windowed_damped_cv": best_b2,
         "B3_ou_kalman": best_b3,
-        "B4_ou_kalman_fov_complement": B4Config(
+        B4_METHOD_ID: B4Config(
             b3=best_b3,
             n_particles=int(cfg["b4_particles"]),
+            pitch_margin_m=b4_margin,
             seed=int(cfg["seed"]) + 500,
         ),
     }
@@ -311,7 +314,7 @@ def _evaluate_all_methods(
         "B1_last_observed",
         "B2_windowed_damped_cv",
         "B3_ou_kalman",
-        "B4_ou_kalman_fov_complement",
+        B4_METHOD_ID,
     ):
         res[method] = _evaluate_method_on_match(
             prep,
@@ -368,7 +371,7 @@ def run_benchmark(config_path: str | Path, norm_root: str | Path, out_dir: str |
     score_cache: dict[tuple[str, str, object], float | None] = {}
     lomo_folds = []
     lomo_by_method: dict[str, list[dict[str, object]]] = {
-        m: [] for m in ("B0_abstain", "B1_last_observed", "B2_windowed_damped_cv", "B3_ou_kalman", "B4_ou_kalman_fov_complement")
+        m: [] for m in ("B0_abstain", "B1_last_observed", "B2_windowed_damped_cv", "B3_ou_kalman", B4_METHOD_ID)
     }
     tuned_b1_list, tuned_b2_list, tuned_b3_list = [], [], []
 
@@ -385,7 +388,7 @@ def run_benchmark(config_path: str | Path, norm_root: str | Path, out_dir: str |
         lomo_folds.append(
             {
                 "test_match": test_mid,
-                "tuned_params": {k: vars(v) if k != "B4_ou_kalman_fov_complement" else vars(v.b3) for k, v in tuned.items()},
+                "tuned_params": {k: vars(v) if k != B4_METHOD_ID else {**vars(v.b3), "pitch_margin_m": v.pitch_margin_m, "n_particles": v.n_particles} for k, v in tuned.items()},
                 "metrics": fold_res,
             }
         )
@@ -394,9 +397,10 @@ def run_benchmark(config_path: str | Path, norm_root: str | Path, out_dir: str |
             f"B1_MDE={fold_res['B1_last_observed'][VIS_CAMERA_EXCLUDED]['mde_m']} | "
             f"B2_MDE={fold_res['B2_windowed_damped_cv'][VIS_CAMERA_EXCLUDED]['mde_m']} | "
             f"B3_MDE={fold_res['B3_ou_kalman'][VIS_CAMERA_EXCLUDED]['mde_m']} | "
-            f"B4_MDE={fold_res['B4_ou_kalman_fov_complement'][VIS_CAMERA_EXCLUDED]['mde_m']} "
-            f"(B4_ES={fold_res['B4_ou_kalman_fov_complement'][VIS_CAMERA_EXCLUDED]['energy_score_m']}, "
-            f"B4_FOVviol={fold_res['B4_ou_kalman_fov_complement'][VIS_CAMERA_EXCLUDED]['sample_fov_violation_rate']})",
+            f"B4_MDE={fold_res[B4_METHOD_ID][VIS_CAMERA_EXCLUDED]['mde_m']} "
+            f"(B4_ES={fold_res[B4_METHOD_ID][VIS_CAMERA_EXCLUDED]['energy_score_m']}, "
+            f"B4_FOVviol={fold_res[B4_METHOD_ID][VIS_CAMERA_EXCLUDED]['sample_fov_violation_rate']}, "
+            f"B4_OOS={fold_res[B4_METHOD_ID][VIS_CAMERA_EXCLUDED]['out_of_support_targets']})",
             flush=True,
         )
 
@@ -444,11 +448,17 @@ def run_benchmark(config_path: str | Path, norm_root: str | Path, out_dir: str |
     consensus_b1 = Counter(tuned_b1_list).most_common(1)[0][0]
     consensus_b2 = Counter(tuned_b2_list).most_common(1)[0][0]
     consensus_b3 = Counter(tuned_b3_list).most_common(1)[0][0]
+    b4_margin = float(cfg.get("b4_support_margin_m", 5.0))
     dfl_consensus = {
         "B1_last_observed": consensus_b1,
         "B2_windowed_damped_cv": consensus_b2,
         "B3_ou_kalman": consensus_b3,
-        "B4_ou_kalman_fov_complement": B4Config(b3=consensus_b3, n_particles=int(cfg["b4_particles"]), seed=seed + 500),
+        B4_METHOD_ID: B4Config(
+            b3=consensus_b3,
+            n_particles=int(cfg["b4_particles"]),
+            pitch_margin_m=b4_margin,
+            seed=seed + 500,
+        ),
     }
 
     metrica_per_match = []
@@ -463,8 +473,9 @@ def run_benchmark(config_path: str | Path, norm_root: str | Path, out_dir: str |
             f"B1_MDE={res['B1_last_observed'][VIS_CAMERA_EXCLUDED]['mde_m']} | "
             f"B2_MDE={res['B2_windowed_damped_cv'][VIS_CAMERA_EXCLUDED]['mde_m']} | "
             f"B3_MDE={res['B3_ou_kalman'][VIS_CAMERA_EXCLUDED]['mde_m']} | "
-            f"B4_MDE={res['B4_ou_kalman_fov_complement'][VIS_CAMERA_EXCLUDED]['mde_m']} "
-            f"(B4_ES={res['B4_ou_kalman_fov_complement'][VIS_CAMERA_EXCLUDED]['energy_score_m']})",
+            f"B4_MDE={res[B4_METHOD_ID][VIS_CAMERA_EXCLUDED]['mde_m']} "
+            f"(B4_ES={res[B4_METHOD_ID][VIS_CAMERA_EXCLUDED]['energy_score_m']}, "
+            f"B4_OOS={res[B4_METHOD_ID][VIS_CAMERA_EXCLUDED]['out_of_support_targets']})",
             flush=True,
         )
 
@@ -490,10 +501,11 @@ def run_benchmark(config_path: str | Path, norm_root: str | Path, out_dir: str |
                 "energy_score_m": r["B3_ou_kalman"][VIS_CAMERA_EXCLUDED]["energy_score_m"],
                 "sample_fov_violation_rate": r["B3_ou_kalman"][VIS_CAMERA_EXCLUDED]["sample_fov_violation_rate"],
             },
-            "B4_offscreen": {
-                "mde_m": r["B4_ou_kalman_fov_complement"][VIS_CAMERA_EXCLUDED]["mde_m"],
-                "energy_score_m": r["B4_ou_kalman_fov_complement"][VIS_CAMERA_EXCLUDED]["energy_score_m"],
-                "sample_fov_violation_rate": r["B4_ou_kalman_fov_complement"][VIS_CAMERA_EXCLUDED]["sample_fov_violation_rate"],
+            "B4_oracle_ablation_offscreen": {
+                "mde_m": r[B4_METHOD_ID][VIS_CAMERA_EXCLUDED]["mde_m"],
+                "energy_score_m": r[B4_METHOD_ID][VIS_CAMERA_EXCLUDED]["energy_score_m"],
+                "sample_fov_violation_rate": r[B4_METHOD_ID][VIS_CAMERA_EXCLUDED]["sample_fov_violation_rate"],
+                "out_of_support_targets": r[B4_METHOD_ID][VIS_CAMERA_EXCLUDED]["out_of_support_targets"],
             },
         }
 
@@ -525,8 +537,19 @@ def run_benchmark(config_path: str | Path, norm_root: str | Path, out_dir: str |
         "config": cfg,
         "epistemic_notice": (
             "Synthetic projective broadcast camera simulator (NOT physically calibrated to real broadcast lenses; "
-            "parameter ranges weakly bounded by SNGS-021 visible-player lower bounds). "
-            "B4 explicitly receives the synthetic visibility category to avoid forcing in-FOV misses outside V_t."
+            "parameter ranges weakly bounded by SNGS-021 visible-player lower bounds)."
+        ),
+        "oracle_ablation_notice": (
+            f"{B4_METHOD_ID} is an oracle-conditioned geometric ablation (uses_oracle_visibility_category=True) "
+            "that receives both the exact synthetic visibility category and exact simulated camera frustum V_t. "
+            "Zero sample-FOV violation is constraint satisfaction by construction, not deployable off-screen detection. "
+            "B3_ou_kalman is the non-oracle OU-Kalman baseline."
+        ),
+        "kde_nll_comparability_notice": (
+            f"{B4_METHOD_ID} kde_nll_in_support_nats is a truncated Silverman-bandwidth 2D KDE density normalized "
+            f"over Support \\ V_t (Support = [-{b4_margin}, L+{b4_margin}] x [-{b4_margin}, W+{b4_margin}]). "
+            "It is NOT directly comparable to B1-B3 unbounded analytical Gaussian NLL on R^2; Energy Score is the "
+            "primary cross-family proper scoring rule."
         ),
         "dfl_visibility_summaries": {m: dfl_prepared[m].visibility_summary for m in dfl_ids},
         "metrica_visibility_summaries": {m: metrica_prepared[m].visibility_summary for m in metrica_ids},

@@ -84,18 +84,29 @@ def energy_score_from_samples(y: np.ndarray, samples: np.ndarray) -> float:
     return term1 - 0.5 * term2
 
 
-_PITCH_GRID_CACHE: dict[tuple[float, float, float], np.ndarray] = {}
+_SUPPORT_GRID_CACHE: dict[tuple[float, float, float, float], np.ndarray] = {}
 
 
-def _get_pitch_grid(pitch_length_m: float, pitch_width_m: float, grid_step_m: float) -> np.ndarray:
-    key = (round(pitch_length_m, 3), round(pitch_width_m, 3), round(grid_step_m, 3))
-    pts = _PITCH_GRID_CACHE.get(key)
+def _get_support_grid(
+    pitch_length_m: float,
+    pitch_width_m: float,
+    pitch_margin_m: float,
+    grid_step_m: float,
+) -> np.ndarray:
+    """Deterministic grid over the declared support `[-margin, L + margin] x [-margin, W + margin]`."""
+    key = (
+        round(pitch_length_m, 3),
+        round(pitch_width_m, 3),
+        round(pitch_margin_m, 3),
+        round(grid_step_m, 3),
+    )
+    pts = _SUPPORT_GRID_CACHE.get(key)
     if pts is None:
-        xs = np.arange(grid_step_m * 0.5, pitch_length_m, grid_step_m)
-        ys = np.arange(grid_step_m * 0.5, pitch_width_m, grid_step_m)
+        xs = np.arange(-pitch_margin_m + grid_step_m * 0.5, pitch_length_m + pitch_margin_m, grid_step_m)
+        ys = np.arange(-pitch_margin_m + grid_step_m * 0.5, pitch_width_m + pitch_margin_m, grid_step_m)
         gx, gy = np.meshgrid(xs, ys)
         pts = np.column_stack([gx.ravel(), gy.ravel()])
-        _PITCH_GRID_CACHE[key] = pts
+        _SUPPORT_GRID_CACHE[key] = pts
     return pts
 
 
@@ -106,14 +117,27 @@ def particle_kde_nll_and_hdr(
     *,
     pitch_length_m: float = 105.0,
     pitch_width_m: float = 68.0,
+    pitch_margin_m: float = 5.0,
     grid_step_m: float = 2.5,
     precomputed_feasible_pts: np.ndarray | None = None,
-) -> tuple[float, dict[str, bool], dict[str, float]]:
-    """Explicit isotropic Silverman-bandwidth KDE density on `Pitch \\ V_t` for particle clouds.
+) -> tuple[float | None, dict[str, bool] | None, dict[str, float] | None, bool]:
+    """Explicit isotropic Silverman-bandwidth KDE density on `Support \\ V_t` for B4 particle clouds.
 
-    Provides a transparently defined density approximation (`kde_nll_nats`) and non-convex
-    multimodal 50%/80%/90% HDR coverage & area without forcing a single Gaussian ellipse.
+    Support consistency:
+    - Uses the EXACT same declared support domain as `condition_gaussian_on_fov_complement()`:
+      `Support = [-pitch_margin_m, pitch_length_m + pitch_margin_m] x [-pitch_margin_m, pitch_width_m + pitch_margin_m]`
+      minus `visible_polygon` (the unclipped camera frustum).
+    - If target `y` lies outside `Support`, returns `(None, None, None, False)` so out-of-support
+      targets are explicitly counted rather than assigned a bogus truncated density.
+    - Note: This truncated KDE density on `Support \\ V_t` is NOT directly comparable to B1–B3's
+      unbounded analytical Gaussian NLL on `R^2`; Energy Score is the primary cross-family proper score.
     """
+    x_min, x_max = -float(pitch_margin_m), float(pitch_length_m) + float(pitch_margin_m)
+    y_min, y_max = -float(pitch_margin_m), float(pitch_width_m) + float(pitch_margin_m)
+    in_support = (x_min <= float(y[0]) <= x_max) and (y_min <= float(y[1]) <= y_max)
+    if not in_support:
+        return None, None, None, False
+
     m = len(samples)
     std_xy = np.std(samples, axis=0)
     sigma_ref = max(float(np.mean(std_xy)), 0.5)
@@ -125,18 +149,18 @@ def particle_kde_nll_and_hdr(
     if precomputed_feasible_pts is not None:
         f_pts = precomputed_feasible_pts
     else:
-        grid_pts = _get_pitch_grid(pitch_length_m, pitch_width_m, grid_step_m)
+        grid_pts = _get_support_grid(pitch_length_m, pitch_width_m, pitch_margin_m, grid_step_m)
         feasible = ~points_in_polygon(grid_pts, visible_polygon)
         f_pts = grid_pts[feasible]
         if len(f_pts) == 0:
-            f_pts = grid_pts
+            return None, None, None, True
 
     # Use up to 48 strided particles via fast BLAS Gram matrix for KDE evaluation
     sub = samples[:: max(1, m // 48)][:48]
     inv_2h2 = 0.5 / h2
     norm_const = 1.0 / (2.0 * math.pi * h2 * len(sub))
 
-    # Density on feasible grid cells (normalized so integral over feasible domain = 1)
+    # Density on feasible support grid cells (normalized so integral over Support \ V_t = 1)
     f_sq = np.sum(f_pts * f_pts, axis=1)[:, None]
     s_sq = np.sum(sub * sub, axis=1)[None, :]
     d2_grid = np.maximum(f_sq + s_sq - 2.0 * (f_pts @ sub.T), 0.0)
@@ -147,13 +171,13 @@ def particle_kde_nll_and_hdr(
     else:
         p_grid = raw_grid / total_mass
 
-    # Density at ground-truth target y (truncated/renormalized identically)
+    # Density at ground-truth target y (truncated/renormalized identically on Support \ V_t)
     d2_y = np.sum((sub - y[None, :]) ** 2, axis=1)
     raw_y = norm_const * float(np.sum(np.exp(-d2_y * inv_2h2)))
     p_y = (raw_y / total_mass) if total_mass > 1e-15 else (1.0 / (len(f_pts) * cell_area))
     nll = -math.log(max(p_y, 1e-12))
 
-    # Non-convex HDR thresholds via descending density sort
+    # Non-convex HDR thresholds via descending density sort over Support \ V_t
     order = np.argsort(p_grid)[::-1]
     sorted_p = p_grid[order]
     cum_mass = np.cumsum(sorted_p) * cell_area
@@ -167,7 +191,7 @@ def particle_kde_nll_and_hdr(
         thresh = float(sorted_p[k_idx])
         cov_flags[key] = p_y >= thresh
         areas[key] = float((k_idx + 1) * cell_area)
-    return nll, cov_flags, areas
+    return nll, cov_flags, areas, True
 
 
 def _batch_gaussian_metrics(
@@ -237,6 +261,21 @@ def _batch_gaussian_metrics(
     return es_out, nll, samples_out, hdr_cov, hdr_area
 
 
+def _age_summary(ages: list[float]) -> dict[str, object] | None:
+    if not ages:
+        return None
+    arr = np.asarray(ages, dtype=np.float64)
+    return {
+        "count": int(len(arr)),
+        "min": round(float(np.min(arr)), 3),
+        "p50": round(float(np.percentile(arr, 50)), 3),
+        "p90": round(float(np.percentile(arr, 90)), 3),
+        "p99": round(float(np.percentile(arr, 99)), 3),
+        "max": round(float(np.max(arr)), 3),
+        "mean": round(float(np.mean(arr)), 3),
+    }
+
+
 def evaluate_predictions_for_match(
     records: list[PredictionRecord],
     gt_xy_lookup: dict[tuple[int, str], np.ndarray],
@@ -244,28 +283,77 @@ def evaluate_predictions_for_match(
     *,
     horizons_s: tuple[float, ...] = (0.4, 1.0, 2.0, 3.0, 5.0, 8.0),
     horizon_tol_s: float = 0.2,
+    max_age_s: float | None = 10.0,
     rng_seed: int = 999,
     compute_hdr_and_kde: bool = True,
 ) -> dict[str, object]:
-    """Compute comprehensive Week 2 metrics for one match, stratified by missingness category."""
+    """Compute comprehensive Week 2 metrics for one match, stratified by missingness category.
+
+    Explicitly tracks BOTH overall coverage across ALL eligible missing targets before age
+    filtering AND conditional coverage within the configured `max_age_s` evaluation window.
+    """
     rng = np.random.default_rng(rng_seed)
 
     def _eval_subset(subset: list[PredictionRecord], category_label: str) -> dict[str, object]:
-        total_targets = len(subset)
-        non_abstained = [r for r in subset if not r.abstained]
+        total_eligible = len(subset)
+        cold_start_recs = [r for r in subset if r.evidence_age_s is None]
+        if max_age_s is not None:
+            within_window_recs = [r for r in subset if r.evidence_age_s is not None and r.evidence_age_s <= max_age_s]
+            exceeds_window_recs = [r for r in subset if r.evidence_age_s is not None and r.evidence_age_s > max_age_s]
+        else:
+            within_window_recs = [r for r in subset if r.evidence_age_s is not None]
+            exceeds_window_recs = []
+
+        n_cold_start = len(cold_start_recs)
+        n_within_window = len(within_window_recs)
+        n_exceeds_window = len(exceeds_window_recs)
+        n_infeasible_abstained_all = sum(
+            1 for r in subset if r.abstained and r.distribution_type == "abstained_infeasible_complement"
+        )
+        n_infeasible_abstained_window = sum(
+            1 for r in within_window_recs if r.abstained and r.distribution_type == "abstained_infeasible_complement"
+        )
+        predicted_all_eligible = sum(1 for r in subset if not r.abstained)
+
+        # Primary scored window: targets with evidence_age_s <= max_age_s (cold-start abstains)
+        non_abstained = [r for r in within_window_recs if not r.abstained]
         n_pred = len(non_abstained)
-        coverage_rate = (n_pred / total_targets) if total_targets > 0 else 0.0
+
+        window_denom_incl_cold = n_within_window + n_cold_start
+        cond_cov_incl_cold = (n_pred / window_denom_incl_cold) if window_denom_incl_cold > 0 else 0.0
+        cond_cov_within_window = (n_pred / n_within_window) if n_within_window > 0 else 0.0
+        overall_cov_all = (predicted_all_eligible / total_eligible) if total_eligible > 0 else 0.0
+        age_window_retained_frac = (n_within_window / total_eligible) if total_eligible > 0 else 0.0
+        excluded_age_dist = _age_summary([float(r.evidence_age_s) for r in exceeds_window_recs if r.evidence_age_s is not None])
+
+        base_coverage_fields = {
+            "category": category_label,
+            "age_window_s": max_age_s,
+            "total_eligible_targets": total_eligible,
+            "within_age_window_targets": n_within_window,
+            "exceeds_age_window_targets": n_exceeds_window,
+            "cold_start_targets": n_cold_start,
+            "infeasible_abstained_targets": n_infeasible_abstained_window,
+            "infeasible_abstained_targets_all": n_infeasible_abstained_all,
+            "age_window_retained_fraction": round(age_window_retained_frac, 6),
+            "predicted_targets_within_age_window": n_pred,
+            "predicted_targets_all_eligible": predicted_all_eligible,
+            "conditional_prediction_coverage_within_age_window": round(cond_cov_incl_cold, 6),
+            "within_age_window_nonzero_history_coverage": round(cond_cov_within_window, 6),
+            "overall_prediction_coverage_all_eligible": round(overall_cov_all, 6),
+            "excluded_age_distribution_s": excluded_age_dist,
+        }
+
         if n_pred == 0:
             return {
-                "category": category_label,
-                "total_targets": total_targets,
-                "predicted_targets": 0,
-                "prediction_coverage": 0.0,
+                **base_coverage_fields,
+                "out_of_support_targets": 0,
+                "out_of_support_rate": 0.0,
                 "mde_m": None,
                 "fde_m": None,
                 "energy_score_m": None,
                 "gaussian_nll_nats": None,
-                "kde_nll_nats": None,
+                "kde_nll_in_support_nats": None,
                 "hdr_coverage": {"50": None, "80": None, "90": None},
                 "hdr_area_m2": {"50": None, "80": None, "90": None},
                 "point_fov_violation_rate": None,
@@ -293,6 +381,7 @@ def evaluate_predictions_for_match(
         point_fov_viol = 0
         sample_fov_viol_rates: list[float] = []
         outside_pitch = 0
+        out_of_support_count = 0
         horizon_errs: dict[str, list[float]] = {str(h): [] for h in horizons_s}
         horizon_es: dict[str, list[float]] = {str(h): [] for h in horizons_s}
         by_entity: dict[str, list[tuple[PredictionRecord, float]]] = {}
@@ -330,7 +419,7 @@ def evaluate_predictions_for_match(
                     sample_fov_viol_rates.append(float(np.mean(points_in_polygon(g_samps[local_i], poly))))
 
         if part_indices:
-            feasible_cache: dict[int, np.ndarray] = {}
+            feasible_cache: dict[tuple[int, float], np.ndarray] = {}
             kde_stride = 5 if len(part_indices) > 5000 else 1
             for local_i, global_i in enumerate(part_indices):
                 rec = non_abstained[global_i]
@@ -344,6 +433,13 @@ def evaluate_predictions_for_match(
 
                 cam = camera_by_frame[rec.frame_id]
                 poly = cam.unclipped_polygon_pitch
+                margin = float(rec.support_margin_m) if rec.support_margin_m is not None else 5.0
+                y_in_support = (
+                    (-margin <= float(y[0]) <= cam.pitch_length_m + margin)
+                    and (-margin <= float(y[1]) <= cam.pitch_width_m + margin)
+                )
+                if not y_in_support:
+                    out_of_support_count += 1
                 if not (0.0 <= rec.mean_xy[0] <= cam.pitch_length_m and 0.0 <= rec.mean_xy[1] <= cam.pitch_width_m):
                     outside_pitch += 1
                 if category_label == VIS_CAMERA_EXCLUDED:
@@ -351,25 +447,29 @@ def evaluate_predictions_for_match(
                         point_fov_viol += 1
                     sample_fov_viol_rates.append(float(np.mean(points_in_polygon(rec.samples_xy, poly))))
                 if compute_hdr_and_kde and (local_i % kde_stride == 0):
-                    f_pts = feasible_cache.get(rec.frame_id)
+                    cache_key = (rec.frame_id, margin)
+                    f_pts = feasible_cache.get(cache_key)
                     if f_pts is None:
-                        grid_pts = _get_pitch_grid(cam.pitch_length_m, cam.pitch_width_m, 2.5)
+                        grid_pts = _get_support_grid(cam.pitch_length_m, cam.pitch_width_m, margin, 2.5)
                         f_mask = ~points_in_polygon(grid_pts, poly)
-                        f_pts = grid_pts[f_mask] if np.any(f_mask) else grid_pts
-                        feasible_cache[rec.frame_id] = f_pts
-                    knll, hcov, harea = particle_kde_nll_and_hdr(
-                        y,
-                        rec.samples_xy,
-                        poly,
-                        pitch_length_m=cam.pitch_length_m,
-                        pitch_width_m=cam.pitch_width_m,
-                        grid_step_m=2.5,
-                        precomputed_feasible_pts=f_pts,
-                    )
-                    kde_nlls.append(knll)
-                    for k in ("50", "80", "90"):
-                        hdr_cov_acc[k].append(float(hcov[k]))
-                        hdr_area_acc[k].append(harea[k])
+                        f_pts = grid_pts[f_mask] if np.any(f_mask) else np.empty((0, 2), dtype=np.float64)
+                        feasible_cache[cache_key] = f_pts
+                    if len(f_pts) > 0:
+                        knll, hcov, harea, is_in_sup = particle_kde_nll_and_hdr(
+                            y,
+                            rec.samples_xy,
+                            poly,
+                            pitch_length_m=cam.pitch_length_m,
+                            pitch_width_m=cam.pitch_width_m,
+                            pitch_margin_m=margin,
+                            grid_step_m=2.5,
+                            precomputed_feasible_pts=f_pts,
+                        )
+                        if is_in_sup and knll is not None and hcov is not None and harea is not None:
+                            kde_nlls.append(knll)
+                            for k in ("50", "80", "90"):
+                                hdr_cov_acc[k].append(float(hcov[k]))
+                                hdr_area_acc[k].append(harea[k])
 
         if compute_hdr_and_kde:
             for global_i, rec in enumerate(non_abstained):
@@ -406,15 +506,14 @@ def evaluate_predictions_for_match(
             }
 
         return {
-            "category": category_label,
-            "total_targets": total_targets,
-            "predicted_targets": n_pred,
-            "prediction_coverage": round(coverage_rate, 6),
+            **base_coverage_fields,
+            "out_of_support_targets": out_of_support_count,
+            "out_of_support_rate": round(out_of_support_count / n_pred, 6),
             "mde_m": round(float(np.mean(errs)), 4),
             "fde_m": round(float(np.mean(fdes)), 4) if fdes else None,
             "energy_score_m": round(float(np.mean(es_arr)), 4),
             "gaussian_nll_nats": round(float(np.mean(gauss_nlls)), 4) if gauss_nlls else None,
-            "kde_nll_nats": round(float(np.mean(kde_nlls)), 4) if kde_nlls else None,
+            "kde_nll_in_support_nats": round(float(np.mean(kde_nlls)), 4) if kde_nlls else None,
             "hdr_coverage": {
                 k: round(float(np.mean(v)), 4) if v else None for k, v in hdr_cov_acc.items()
             },
@@ -439,18 +538,35 @@ def evaluate_predictions_for_match(
 def aggregate_match_metrics(match_reports: list[dict[str, object]], category: str) -> dict[str, object]:
     """Aggregate metrics at the match level (mean +/- std across matches, never frame-pooled)."""
     scalar_keys = [
-        "prediction_coverage",
+        "conditional_prediction_coverage_within_age_window",
+        "within_age_window_nonzero_history_coverage",
+        "overall_prediction_coverage_all_eligible",
+        "age_window_retained_fraction",
+        "out_of_support_rate",
         "mde_m",
         "fde_m",
         "energy_score_m",
         "gaussian_nll_nats",
-        "kde_nll_nats",
+        "kde_nll_in_support_nats",
         "point_fov_violation_rate",
         "sample_fov_violation_rate",
         "outside_pitch_rate",
         "step_speed_gt_12mps_rate",
     ]
+    count_keys = [
+        "total_eligible_targets",
+        "within_age_window_targets",
+        "exceeds_age_window_targets",
+        "cold_start_targets",
+        "infeasible_abstained_targets",
+        "infeasible_abstained_targets_all",
+        "out_of_support_targets",
+    ]
     out: dict[str, object] = {"match_count": len(match_reports)}
+    out["total_counts_across_matches"] = {
+        ck: int(sum(int(m[category].get(ck, 0) or 0) for m in match_reports))
+        for ck in count_keys
+    }
     for k in scalar_keys:
         vals = [m[category][k] for m in match_reports if m[category].get(k) is not None]
         if vals:

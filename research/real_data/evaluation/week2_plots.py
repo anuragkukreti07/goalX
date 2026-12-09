@@ -29,6 +29,7 @@ from baselines.kinematic import (
     B2Config,
     B3Config,
     B4Config,
+    B4_METHOD_ID,
     run_b1_last_observed,
     run_b2_windowed_damped_cv,
     run_b3_ou_kalman,
@@ -122,28 +123,33 @@ def generate_week2_plots(results_json: str | Path, norm_root: str | Path, out_di
     b1_cfg = B1Config(**res["metrica_zero_shot_consensus_params"]["B1_last_observed"])
     b2_cfg = B2Config(**res["metrica_zero_shot_consensus_params"]["B2_windowed_damped_cv"])
     b3_cfg = B3Config(**res["metrica_zero_shot_consensus_params"]["B3_ou_kalman"])
-    b4_cfg = B4Config(b3=b3_cfg, n_particles=int(cfg["b4_particles"]), seed=seed + 500)
+    b4_cfg = B4Config(
+        b3=b3_cfg,
+        n_particles=int(cfg["b4_particles"]),
+        pitch_margin_m=float(cfg.get("b4_support_margin_m", 5.0)),
+        seed=seed + 500,
+    )
 
     # Load DFL J03WMX P1 and Metrica Sample_Game_1 P1
     dfl_p1 = load_period_tracking(norm / "dfl_idsse/DFL-MAT-J03WMX/tracking_p1.csv.gz", inference_fps=5.0, cache_dir=cache_dir)
-    dfl_cam_full = simulate_camera_trajectory(
+    dfl_cam = simulate_camera_trajectory(
         dfl_p1.ball_frame_ids_full, dfl_p1.ball_timestamps_full, dfl_p1.ball_xy_full, dfl_p1.ball_observed_full,
         policy, pitch_length_m=dfl_p1.pitch_length_m, pitch_width_m=dfl_p1.pitch_width_m,
         seed=seed + 101 + sum(ord(c) for c in "DFL-MAT-J03WMX"),
+        emit_indices=dfl_p1.sample_indices_in_full,
     )
-    dfl_cam = [dfl_cam_full[int(i)] for i in dfl_p1.sample_indices_in_full]
     dfl_cats, dfl_obs = simulate_visibility_labels(
         dfl_p1.positions_xy, dfl_p1.gt_available, dfl_cam,
         dropout_cfg=DetectorDropoutConfig(miss_rate=drop_cfg.miss_rate, mean_burst_steps=drop_cfg.mean_burst_steps, seed=drop_cfg.seed + 131 + sum(ord(c) for c in "DFL-MAT-J03WMX")),
     )
 
     met_p1 = load_period_tracking(norm / "metrica/Sample_Game_1/tracking_p1.csv.gz", inference_fps=5.0, cache_dir=cache_dir)
-    met_cam_full = simulate_camera_trajectory(
+    met_cam = simulate_camera_trajectory(
         met_p1.ball_frame_ids_full, met_p1.ball_timestamps_full, met_p1.ball_xy_full, met_p1.ball_observed_full,
         policy, pitch_length_m=met_p1.pitch_length_m, pitch_width_m=met_p1.pitch_width_m,
         seed=seed + 101 + sum(ord(c) for c in "Sample_Game_1"),
+        emit_indices=met_p1.sample_indices_in_full,
     )
-    met_cam = [met_cam_full[int(i)] for i in met_p1.sample_indices_in_full]
     met_cats, _ = simulate_visibility_labels(
         met_p1.positions_xy, met_p1.gt_available, met_cam,
         dropout_cfg=DetectorDropoutConfig(miss_rate=drop_cfg.miss_rate, mean_burst_steps=drop_cfg.mean_burst_steps, seed=drop_cfg.seed + 131 + sum(ord(c) for c in "Sample_Game_1")),
@@ -236,12 +242,12 @@ def generate_week2_plots(results_json: str | Path, norm_root: str | Path, out_di
     _draw_cov_ellipse(ax, rb3[mid_idx].mean_xy, rb3[mid_idx].cov_xy, quantile=4.6052, color="#38bdf8", ls="--", label="B3 OU-Kalman 90% Ellipse")
     ax.scatter([rb3[mid_idx].mean_xy[0]], [rb3[mid_idx].mean_xy[1]], c="#38bdf8", marker="^", s=95, edgecolors="black", zorder=6, label="B3 Mean")
     if rb4[mid_idx].samples_xy is not None:
-        ax.scatter(rb4[mid_idx].samples_xy[:, 0], rb4[mid_idx].samples_xy[:, 1], c="#c084fc", s=16, alpha=0.55, zorder=5, label="B4 FOV-Complement Particles (M=256)")
-    ax.scatter([rb4[mid_idx].mean_xy[0]], [rb4[mid_idx].mean_xy[1]], c="#a855f7", marker="s", s=95, edgecolors="white", zorder=7, label="B4 Posterior Mean")
+        ax.scatter(rb4[mid_idx].samples_xy[:, 0], rb4[mid_idx].samples_xy[:, 1], c="#c084fc", s=16, alpha=0.55, zorder=5, label="B4 Oracle FOV Particles (M=256)")
+    ax.scatter([rb4[mid_idx].mean_xy[0]], [rb4[mid_idx].mean_xy[1]], c="#a855f7", marker="s", s=95, edgecolors="white", zorder=7, label="B4 Oracle Mean")
     ax.scatter([gt_r[mid_idx, 0]], [gt_r[mid_idx, 1]], c="#22c55e", marker="*", s=200, edgecolors="black", zorder=9, label="Hidden Ground Truth")
     ax.plot(gt_r[: mid_idx + 1, 0], gt_r[: mid_idx + 1, 1], color="white", lw=1.5, ls=":", alpha=0.85, label="True Trajectory to t")
     ax.legend(loc="upper right", fontsize=8, framealpha=0.9)
-    ax.set_title(f"Off-Screen Predictive Distribution: B3 vs B4 ({eid_r.split(':')[-1]}, age={rb4[mid_idx].evidence_age_s:.1f}s)", fontweight="bold")
+    ax.set_title(f"Off-Screen Predictive Distribution: B3 vs B4 Oracle Ablation ({eid_r.split(':')[-1]}, age={rb4[mid_idx].evidence_age_s:.1f}s)", fontweight="bold")
     fig.tight_layout()
     fig.savefig(plots_dir / "04_offscreen_distribution_b3_vs_b4.png", dpi=150)
     plt.close(fig)
@@ -303,7 +309,7 @@ def generate_week2_plots(results_json: str | Path, norm_root: str | Path, out_di
         ("B1_last_observed", "B1 Last-Obs", "#64748b", "o"),
         ("B2_windowed_damped_cv", "B2 Damped-CV", "#f97316", "s"),
         ("B3_ou_kalman", "B3 OU-Kalman", "#0284c7", "^"),
-        ("B4_ou_kalman_fov_complement", "B4 OU+FOV", "#9333ea", "D"),
+        (B4_METHOD_ID, "B4 Oracle FOV Ablation", "#9333ea", "D"),
     ]
     for m_key, lbl, col, mk in method_styles:
         means = [lomo[m_key][VIS_CAMERA_EXCLUDED]["by_horizon"][h]["mde_mean"] for h in horizons]

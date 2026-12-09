@@ -136,8 +136,18 @@ class B4Config:
     b3: B3Config = B3Config()
     n_particles: int = 256
     proposal_inflation: float = 2.5
-    pitch_margin_m: float = 2.0
+    # Pre-existing GoalX Week 1 stadium run-off perimeter (+/- 5.0 m around [0, L] x [0, W])
+    pitch_margin_m: float = 5.0
+    max_sampling_attempts: int = 4
+    grid_fallback_step_m: float = 1.0
     seed: int = 4242
+
+
+B4_METHOD_ID = "B4_oracle_conditioned_fov_ablation"
+
+
+class FeasibleRegionUnavailableError(ValueError):
+    """Raised when the declared off-screen feasible complement `Support \\ V_t` cannot be sampled."""
 
 
 def _make_abstained(
@@ -154,6 +164,9 @@ def _make_abstained(
     config_id: str,
     provenance: CausalProvenance,
     uses_oracle_vis: bool = False,
+    distribution_type: str = "none",
+    support_margin_m: float | None = None,
+    abstention_reason: str | None = None,
 ) -> PredictionRecord:
     return PredictionRecord(
         match_id=match_id,
@@ -174,7 +187,9 @@ def _make_abstained(
         provenance=provenance,
         existence_assumed=True,
         uses_oracle_visibility_category=uses_oracle_vis,
-        distribution_type="none",
+        distribution_type=distribution_type,
+        support_margin_m=support_margin_m,
+        abstention_reason=abstention_reason,
     )
 
 
@@ -539,70 +554,85 @@ def run_b3_ou_kalman(
     cfg: B3Config = B3Config(),
     emit_mask: np.ndarray | None = None,
 ) -> list[PredictionRecord]:
-    """B3: Exact Ornstein-Uhlenbeck velocity state-space Kalman filter."""
-    out: list[PredictionRecord] = []
-    H = np.array([[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0]], dtype=np.float64)
-    R = np.eye(2, dtype=np.float64) * (cfg.sigma_meas ** 2)
-    I4 = np.eye(4, dtype=np.float64)
+    """B3: Exact Ornstein-Uhlenbeck velocity state-space Kalman filter (non-oracle).
 
-    state: np.ndarray | None = None
-    cov: np.ndarray | None = None
+    Uses the exact decoupled 1D-per-axis analytical representation of the isotropic 2D OU-velocity
+    Kalman filter (`F_x = F_y`, `Q_x = Q_y`, `R = sigma_meas^2 I_2`), which is algebraically
+    identical to the 4x4 Joseph-form formulation while avoiding redundant 4x4 matrix overhead.
+    """
+    out: list[PredictionRecord] = []
+    px = py = vx = vy = 0.0
+    p_pp = p_pv = p_vv = 0.0
+    initialized = False
     prev_ts: float | None = None
     first_obs_fid: int | None = None
     last_obs_fid: int | None = None
     last_obs_ts: float | None = None
     obs_count = 0
     cfg_id = f"th={cfg.theta},sa={cfg.sigma_a},sm={cfg.sigma_meas}"
-    fq_cache: dict[float, tuple[np.ndarray, np.ndarray]] = {}
+    fq_cache: dict[float, tuple[float, float, float, float, float]] = {}
     r_var = cfg.sigma_meas ** 2
+    init_v_var = cfg.init_vel_std_mps ** 2
 
     for t in range(len(frame_ids)):
         fid = int(frame_ids[t])
         ts = float(timestamps_s[t])
-        is_obs = bool(np.all(np.isfinite(obs_xy[t])))
+        ox = float(obs_xy[t, 0])
+        oy = float(obs_xy[t, 1])
+        is_obs = math.isfinite(ox) and math.isfinite(oy)
 
-        if state is not None and cov is not None and prev_ts is not None:
+        if initialized and prev_ts is not None:
             dt = max(0.0, ts - prev_ts)
             if dt > 0.0:
                 dt_key = round(dt, 6)
                 fq = fq_cache.get(dt_key)
                 if fq is None:
-                    fq = ou_discrete_matrices(dt, cfg.theta, cfg.sigma_a)
+                    F_mat, Q_mat = ou_discrete_matrices(dt, cfg.theta, cfg.sigma_a)
+                    fq = (
+                        float(F_mat[0, 2]),
+                        float(F_mat[2, 2]),
+                        float(Q_mat[0, 0]),
+                        float(Q_mat[0, 2]),
+                        float(Q_mat[2, 2]),
+                    )
                     fq_cache[dt_key] = fq
-                F, Q = fq
-                state = F @ state
-                cov = F @ cov @ F.T + Q
-                cov = 0.5 * (cov + cov.T)
+                b, c, q_pp, q_pv, q_vv = fq
+                px = px + b * vx
+                py = py + b * vy
+                vx = c * vx
+                vy = c * vy
+                # Exact 2x2 F P F^T + Q per decoupled axis
+                np_pp = p_pp + 2.0 * b * p_pv + (b * b) * p_vv + q_pp
+                np_pv = c * (p_pv + b * p_vv) + q_pv
+                np_vv = (c * c) * p_vv + q_vv
+                p_pp, p_pv, p_vv = np_pp, np_pv, np_vv
 
         if is_obs:
-            z = obs_xy[t].astype(np.float64)
             obs_count += 1
             if first_obs_fid is None:
                 first_obs_fid = fid
-            if state is None or cov is None:
-                state = np.array([z[0], z[1], 0.0, 0.0], dtype=np.float64)
-                cov = np.diag(
-                    [
-                        r_var,
-                        r_var,
-                        cfg.init_vel_std_mps ** 2,
-                        cfg.init_vel_std_mps ** 2,
-                    ]
-                )
+            if not initialized:
+                px, py, vx, vy = ox, oy, 0.0, 0.0
+                p_pp, p_pv, p_vv = r_var, 0.0, init_v_var
+                initialized = True
             else:
-                # Analytical 2x2 S^{-1} + Joseph-form Kalman update for guaranteed PSD stability
-                innov = z - state[:2]
-                s00 = float(cov[0, 0]) + r_var
-                s01 = float(cov[0, 1])
-                s10 = float(cov[1, 0])
-                s11 = float(cov[1, 1]) + r_var
-                det_s = s00 * s11 - s01 * s10
-                S_inv = np.array([[s11, -s01], [-s10, s00]], dtype=np.float64) / det_s
-                K = cov[:, :2] @ S_inv
-                state = state + K @ innov
-                IKH = I4 - K @ H
-                cov = IKH @ cov @ IKH.T + K @ R @ K.T
-                cov = 0.5 * (cov + cov.T)
+                # Exact Joseph-form 1D-per-axis Kalman update: (I - K H) P (I - K H)^T + K R K^T
+                s_val = p_pp + r_var
+                k_p = p_pp / s_val
+                k_v = p_pv / s_val
+                inn_x = ox - px
+                inn_y = oy - py
+                px += k_p * inn_x
+                py += k_p * inn_y
+                vx += k_v * inn_x
+                vy += k_v * inn_y
+
+                a = 1.0 - k_p
+                # (I - KH) = [[a, 0], [-k_v, 1]]
+                np_pp = (a * a) * p_pp + (k_p * k_p) * r_var
+                np_pv = a * (p_pv - k_v * p_pp) + k_p * k_v * r_var
+                np_vv = (k_v * k_v) * p_pp - 2.0 * k_v * p_pv + p_vv + (k_v * k_v) * r_var
+                p_pp, p_pv, p_vv = max(np_pp, 1e-9), np_pv, max(np_vv, 1e-9)
             last_obs_fid = fid
             last_obs_ts = ts
 
@@ -612,7 +642,7 @@ def run_b3_ou_kalman(
 
         vis = str(visibility_categories[t])
         prov = CausalProvenance(obs_count, first_obs_fid, last_obs_fid, last_obs_ts)
-        if state is None or cov is None or last_obs_ts is None:
+        if not initialized or last_obs_ts is None:
             out.append(
                 _make_abstained(
                     match_id=match_id,
@@ -626,11 +656,13 @@ def run_b3_ou_kalman(
                     method_id="B3_ou_kalman",
                     config_id=cfg_id,
                     provenance=prov,
+                    abstention_reason="cold_start_no_prior_observation",
                 )
             )
             continue
 
         age = max(0.0, ts - last_obs_ts)
+        var_pos = max(p_pp, 1e-6)
         out.append(
             PredictionRecord(
                 match_id=match_id,
@@ -644,11 +676,12 @@ def run_b3_ou_kalman(
                 method_id="B3_ou_kalman",
                 config_id=cfg_id,
                 abstained=False,
-                mean_xy=state[:2].copy(),
-                cov_xy=_sym_psd(cov[:2, :2]),
+                mean_xy=np.array([px, py], dtype=np.float64),
+                cov_xy=np.array([[var_pos, 0.0], [0.0, var_pos]], dtype=np.float64),
                 samples_xy=None,
                 sample_weights=None,
                 provenance=prov,
+                uses_oracle_visibility_category=False,
                 distribution_type="gaussian",
             )
         )
@@ -662,27 +695,34 @@ def condition_gaussian_on_fov_complement(
     *,
     pitch_length_m: float = 105.0,
     pitch_width_m: float = 68.0,
-    pitch_margin_m: float = 2.0,
+    pitch_margin_m: float = 5.0,
     n_particles: int = 256,
     proposal_inflation: float = 2.5,
+    max_attempts: int = 4,
+    grid_fallback_step_m: float = 1.0,
     rng: np.random.Generator,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    """Condition 2D Gaussian N(mean_xy, cov_xy) on `PitchApron \\ visible_polygon` via importance sampling.
+    """Condition 2D Gaussian N(mean_xy, cov_xy) on `Support \\ visible_polygon` via safe importance sampling.
 
-    Uses a 3-component defensive mixture proposal over `[-m, L+m] x [-m, W+m]` (where `m = pitch_margin_m`
-    accommodates legitimate goal-mouth and touchline run-off positions):
-      - 50% from the target Gaussian N(mu, Sigma)
-      - 35% from an inflated Gaussian N(mu, inflation^2 * Sigma) to handle cases where mu lies inside V_t
-      - 15% uniform over the extended pitch domain so feasible off-screen modes are never missed
+    Declared support domain:
+        `Support = [-pitch_margin_m, pitch_length_m + pitch_margin_m] x [-pitch_margin_m, pitch_width_m + pitch_margin_m]`
+    Forbidden region:
+        `V_t = visible_polygon` (unclipped projective camera frustum).
 
-    Accepted particles strictly satisfy `in_pitch_apron` AND `~in_visible_polygon`, preserving
-    multimodality (e.g., split left/right off-screen regions) without collapsing to a single Gaussian.
-    Returns `(summary_mean, summary_cov, accepted_samples, normalized_weights)`.
+    Sampling guarantees:
+    - Runs up to `max_attempts` rounds of 3-component defensive mixture sampling (50% target Gaussian,
+      35% inflated Gaussian, 15% uniform on `Support`), keeping ONLY candidates strictly inside
+      `Support \\ V_t`.
+    - If random rounds yield `< 16` feasible points (e.g., very narrow feasible slivers), falls back
+      to a deterministic geometric grid over `Support` (at `grid_fallback_step_m`), filtered strictly
+      to `Support \\ V_t` and weighted by exact target Gaussian density `p(x)`.
+    - If `Support \\ V_t` contains zero feasible points, raises `FeasibleRegionUnavailableError`
+      rather than ever clipping or returning particles inside `visible_polygon`.
     """
     cov_psd = _sym_psd(cov_xy, floor=1e-4)
     cov_inf = cov_psd * (proposal_inflation ** 2)
-    x_min, x_max = -pitch_margin_m, pitch_length_m + pitch_margin_m
-    y_min, y_max = -pitch_margin_m, pitch_width_m + pitch_margin_m
+    x_min, x_max = -float(pitch_margin_m), float(pitch_length_m) + float(pitch_margin_m)
+    y_min, y_max = -float(pitch_margin_m), float(pitch_width_m) + float(pitch_margin_m)
     domain_area = (x_max - x_min) * (y_max - y_min)
     log_unif_density = -math.log(max(domain_area, 1.0))
 
@@ -691,68 +731,109 @@ def condition_gaussian_on_fov_complement(
     n2 = int(n_draw * 0.35)
     n3 = n_draw - n1 - n2
 
-    s1 = rng.multivariate_normal(mean_xy, cov_psd, size=n1)
-    s2 = rng.multivariate_normal(mean_xy, cov_inf, size=n2)
-    s3 = np.column_stack(
-        [
-            rng.uniform(x_min, x_max, size=n3),
-            rng.uniform(y_min, y_max, size=n3),
-        ]
-    )
-    cand = np.vstack([s1, s2, s3])
+    accepted_chunks: list[np.ndarray] = []
+    total_acc = 0
+    tot_n1 = tot_n2 = tot_n3 = 0
+    used_grid_fallback = False
 
-    in_domain = (
-        (cand[:, 0] >= x_min)
-        & (cand[:, 0] <= x_max)
-        & (cand[:, 1] >= y_min)
-        & (cand[:, 1] <= y_max)
-    )
-    in_fov = points_in_polygon(cand, visible_polygon)
-    feasible = in_domain & (~in_fov)
-    pts = cand[feasible]
-
-    # Fallback if the visible polygon covers nearly the entire pitch
-    if len(pts) < 16:
-        extra = np.column_stack(
-            [
-                rng.uniform(x_min, x_max, size=2048),
-                rng.uniform(y_min, y_max, size=2048),
-            ]
+    for attempt in range(max(1, int(max_attempts))):
+        cur_n3 = n3 if attempt == 0 else n3 * (2 ** attempt)
+        s1 = rng.multivariate_normal(mean_xy, cov_psd, size=n1)
+        s2 = rng.multivariate_normal(mean_xy, cov_inf, size=n2)
+        s3 = np.column_stack(
+            [rng.uniform(x_min, x_max, size=cur_n3), rng.uniform(y_min, y_max, size=cur_n3)]
         )
-        extra_ok = extra[~points_in_polygon(extra, visible_polygon)]
-        if len(extra_ok) > 0:
-            pts = np.vstack([pts, extra_ok]) if len(pts) > 0 else extra_ok
+        cand = np.vstack([s1, s2, s3])
+        tot_n1 += n1
+        tot_n2 += n2
+        tot_n3 += cur_n3
 
-    if len(pts) == 0:
-        # Extreme degenerate case: polygon covers 100% of pitch apron -> fall back cleanly to clipped Gaussian samples
-        pts = np.clip(s1[:n_particles], [x_min, y_min], [x_max, y_max])
-        weights = np.full(len(pts), 1.0 / len(pts), dtype=np.float64)
-    else:
-        # Exact log importance weights: log p_target(x) - log q_mix(x)
-        log_p = _log_mvnorm_pdf(pts, mean_xy, cov_psd)
-        log_q1 = math.log(0.50) + log_p
-        log_q2 = math.log(0.35) + _log_mvnorm_pdf(pts, mean_xy, cov_inf)
-        log_q3 = math.log(0.15) + log_unif_density
+        in_domain = (
+            (cand[:, 0] >= x_min)
+            & (cand[:, 0] <= x_max)
+            & (cand[:, 1] >= y_min)
+            & (cand[:, 1] <= y_max)
+        )
+        in_fov = points_in_polygon(cand, visible_polygon)
+        ok = cand[in_domain & (~in_fov)]
+        if len(ok) > 0:
+            accepted_chunks.append(ok)
+            total_acc += len(ok)
+        if total_acc >= max(32, n_particles // 2):
+            break
+
+    if total_acc >= 16:
+        pts_cand = np.vstack(accepted_chunks)
+        tot_drawn = float(tot_n1 + tot_n2 + tot_n3)
+        log_p = _log_mvnorm_pdf(pts_cand, mean_xy, cov_psd)
+        log_q1 = math.log(tot_n1 / tot_drawn) + log_p
+        log_q2 = math.log(tot_n2 / tot_drawn) + _log_mvnorm_pdf(pts_cand, mean_xy, cov_inf)
+        log_q3 = math.log(tot_n3 / tot_drawn) + log_unif_density
         m_q = np.maximum(np.maximum(log_q1, log_q2), log_q3)
         log_q = m_q + np.log(np.exp(log_q1 - m_q) + np.exp(log_q2 - m_q) + np.exp(log_q3 - m_q))
         log_w = log_p - log_q
-        log_w -= float(np.max(log_w))
-        w = np.exp(log_w)
-        w_sum = float(np.sum(w))
-        if not math.isfinite(w_sum) or w_sum <= 0.0:
-            w = np.full(len(pts), 1.0 / len(pts), dtype=np.float64)
+    else:
+        # Deterministic geometric grid probe over Support \ V_t for tiny feasible slivers
+        step = max(float(grid_fallback_step_m), 0.25)
+        xs = np.arange(x_min + 0.5 * step, x_max, step)
+        ys = np.arange(y_min + 0.5 * step, y_max, step)
+        gx, gy = np.meshgrid(xs, ys)
+        grid_pts = np.column_stack([gx.ravel(), gy.ravel()])
+        grid_ok = grid_pts[~points_in_polygon(grid_pts, visible_polygon)]
+        if len(grid_ok) == 0:
+            # One final ultra-fine boundary-aware probe (0.25 m) before declaring infeasible
+            if step > 0.25:
+                xs_f = np.arange(x_min + 0.125, x_max, 0.25)
+                ys_f = np.arange(y_min + 0.125, y_max, 0.25)
+                gxf, gyf = np.meshgrid(xs_f, ys_f)
+                grid_f = np.column_stack([gxf.ravel(), gyf.ravel()])
+                grid_ok = grid_f[~points_in_polygon(grid_f, visible_polygon)]
+        if total_acc > 0 and len(grid_ok) > 0:
+            pts_cand = np.vstack(accepted_chunks + [grid_ok])
+        elif len(grid_ok) > 0:
+            pts_cand = grid_ok
+        elif total_acc > 0:
+            pts_cand = np.vstack(accepted_chunks)
         else:
-            w = w / w_sum
+            raise FeasibleRegionUnavailableError(
+                f"Visible polygon covers entire declared support [{x_min}, {x_max}] x [{y_min}, {y_max}]; "
+                "no feasible off-screen complement region exists."
+            )
+        used_grid_fallback = True
+        # Uniform-grid points carry exact Lebesgue weight -> importance weight proportional to p(x)
+        log_w = _log_mvnorm_pdf(pts_cand, mean_xy, cov_psd)
 
-        # Systematic resampling to exactly `n_particles` equally weighted particles (preserves multimodality cleanly)
-        cdf = np.cumsum(w)
-        cdf[-1] = 1.0
-        u0 = float(rng.uniform(0.0, 1.0 / n_particles))
-        u_grid = u0 + np.arange(n_particles, dtype=np.float64) / n_particles
-        idx = np.searchsorted(cdf, u_grid)
-        idx = np.clip(idx, 0, len(pts) - 1)
-        pts = pts[idx]
-        weights = np.full(n_particles, 1.0 / n_particles, dtype=np.float64)
+    log_w = log_w - float(np.max(log_w))
+    w = np.exp(log_w)
+    w_sum = float(np.sum(w))
+    if not math.isfinite(w_sum) or w_sum <= 0.0:
+        w = np.full(len(pts_cand), 1.0 / len(pts_cand), dtype=np.float64)
+    else:
+        w = w / w_sum
+
+    # Systematic resampling to exactly `n_particles` equally weighted particles (preserves multimodality)
+    cdf = np.cumsum(w)
+    cdf[-1] = 1.0
+    u0 = float(rng.uniform(0.0, 1.0 / n_particles))
+    u_grid = u0 + np.arange(n_particles, dtype=np.float64) / n_particles
+    idx = np.clip(np.searchsorted(cdf, u_grid), 0, len(pts_cand) - 1)
+    pts = pts_cand[idx].copy()
+    weights = np.full(n_particles, 1.0 / n_particles, dtype=np.float64)
+
+    # Hard safety invariant: NEVER return particles outside Support or inside visible_polygon
+    if not np.all(np.isfinite(pts)):
+        raise FeasibleRegionUnavailableError("Non-finite particles encountered after conditioning")
+    if np.any(points_in_polygon(pts, visible_polygon)):
+        raise FeasibleRegionUnavailableError("Conditioned particles violated FOV complement invariant")
+    if used_grid_fallback:
+        # Ensure support bounds strictly hold even under grid fallback
+        if (
+            np.any(pts[:, 0] < x_min - 1e-9)
+            or np.any(pts[:, 0] > x_max + 1e-9)
+            or np.any(pts[:, 1] < y_min - 1e-9)
+            or np.any(pts[:, 1] > y_max + 1e-9)
+        ):
+            raise FeasibleRegionUnavailableError("Conditioned particles fell outside declared support")
 
     summary_mean = np.sum(weights[:, None] * pts, axis=0)
     diff = pts - summary_mean[None, :]
@@ -774,11 +855,15 @@ def run_b4_ou_kalman_fov_complement(
     cfg: B4Config = B4Config(),
     condition_mask: np.ndarray | None = None,
 ) -> list[PredictionRecord]:
-    """B4: OU-Kalman conditioned on FOV complement ONLY for `camera_excluded_offscreen` states.
+    """B4 (`B4_oracle_conditioned_fov_ablation`): Oracle-conditioned FOV-complement ablation.
 
-    Explicitly marks `uses_oracle_visibility_category=True` because deciding whether a missing
-    detection is camera-excluded vs. an in-FOV detector miss uses the experiment's synthetic
-    visibility label (not inferred from image detections).
+    IMPORTANT INTERPRETATION:
+    - This method receives BOTH the exact synthetic visibility category (`camera_excluded_offscreen`
+      vs. `in_fov_detector_miss`) AND the exact simulated camera frustum `V_t`.
+    - It is an **oracle-conditioned geometric ablation**, NOT a deployable camera-only estimator.
+    - `uses_oracle_visibility_category=True` is set on every emitted record.
+    - `in_fov_detector_miss` states are NEVER forced outside `V_t` (retained as B3 Gaussian).
+    - If `Support \\ V_t` is infeasible, emits an explicit abstained record rather than invalid particles.
     """
     base_preds = run_b3_ou_kalman(
         match_id=match_id,
@@ -792,7 +877,10 @@ def run_b4_ou_kalman_fov_complement(
     )
     # Deterministic per-entity base seed; per-step RNG keyed by (ent_seed, frame_id) is strictly causal
     ent_seed = (cfg.seed + sum((i + 1) * ord(ch) for i, ch in enumerate(entity_id)) + period * 997) % (2 ** 31 - 1)
-    cfg_id = f"th={cfg.b3.theta},sa={cfg.b3.sigma_a},sm={cfg.b3.sigma_meas},M={cfg.n_particles}"
+    cfg_id = (
+        f"th={cfg.b3.theta},sa={cfg.b3.sigma_a},sm={cfg.b3.sigma_meas},"
+        f"M={cfg.n_particles},margin={cfg.pitch_margin_m}"
+    )
 
     out: list[PredictionRecord] = []
     for t, rec in enumerate(base_preds):
@@ -801,9 +889,10 @@ def run_b4_ou_kalman_fov_complement(
                 PredictionRecord(
                     **{
                         **rec.__dict__,
-                        "method_id": "B4_ou_kalman_fov_complement",
+                        "method_id": B4_METHOD_ID,
                         "config_id": cfg_id,
                         "uses_oracle_visibility_category": True,
+                        "support_margin_m": cfg.pitch_margin_m,
                     }
                 )
             )
@@ -816,7 +905,7 @@ def run_b4_ou_kalman_fov_complement(
                 PredictionRecord(
                     **{
                         **rec.__dict__,
-                        "method_id": "B4_ou_kalman_fov_complement",
+                        "method_id": B4_METHOD_ID,
                         "config_id": cfg_id,
                         "uses_oracle_visibility_category": True,
                     }
@@ -826,17 +915,42 @@ def run_b4_ou_kalman_fov_complement(
 
         cam_state = camera_states[t]
         step_rng = np.random.default_rng((ent_seed ^ ((rec.frame_id + 1) * 2654435761)) & 0x7FFFFFFF)
-        mean_c, cov_c, pts, weights = condition_gaussian_on_fov_complement(
-            rec.mean_xy,
-            rec.cov_xy,
-            cam_state.unclipped_polygon_pitch,
-            pitch_length_m=cam_state.pitch_length_m,
-            pitch_width_m=cam_state.pitch_width_m,
-            pitch_margin_m=cfg.pitch_margin_m,
-            n_particles=cfg.n_particles,
-            proposal_inflation=cfg.proposal_inflation,
-            rng=step_rng,
-        )
+        try:
+            mean_c, cov_c, pts, weights = condition_gaussian_on_fov_complement(
+                rec.mean_xy,
+                rec.cov_xy,
+                cam_state.unclipped_polygon_pitch,
+                pitch_length_m=cam_state.pitch_length_m,
+                pitch_width_m=cam_state.pitch_width_m,
+                pitch_margin_m=cfg.pitch_margin_m,
+                n_particles=cfg.n_particles,
+                proposal_inflation=cfg.proposal_inflation,
+                max_attempts=cfg.max_sampling_attempts,
+                grid_fallback_step_m=cfg.grid_fallback_step_m,
+                rng=step_rng,
+            )
+        except FeasibleRegionUnavailableError:
+            out.append(
+                _make_abstained(
+                    match_id=rec.match_id,
+                    period=rec.period,
+                    frame_id=rec.frame_id,
+                    timestamp_s=rec.timestamp_s,
+                    entity_id=rec.entity_id,
+                    horizon_s=rec.horizon_s,
+                    evidence_age_s=rec.evidence_age_s,
+                    visibility_category=rec.visibility_category,
+                    method_id=B4_METHOD_ID,
+                    config_id=cfg_id,
+                    provenance=rec.provenance,
+                    uses_oracle_vis=True,
+                    distribution_type="abstained_infeasible_complement",
+                    support_margin_m=cfg.pitch_margin_m,
+                    abstention_reason="infeasible_fov_complement_support",
+                )
+            )
+            continue
+
         out.append(
             PredictionRecord(
                 match_id=rec.match_id,
@@ -847,7 +961,7 @@ def run_b4_ou_kalman_fov_complement(
                 horizon_s=rec.horizon_s,
                 evidence_age_s=rec.evidence_age_s,
                 visibility_category=rec.visibility_category,
-                method_id="B4_ou_kalman_fov_complement",
+                method_id=B4_METHOD_ID,
                 config_id=cfg_id,
                 abstained=False,
                 mean_xy=mean_c,
@@ -858,6 +972,7 @@ def run_b4_ou_kalman_fov_complement(
                 existence_assumed=True,
                 uses_oracle_visibility_category=True,
                 distribution_type="weighted_particles",
+                support_margin_m=cfg.pitch_margin_m,
             )
         )
     return out

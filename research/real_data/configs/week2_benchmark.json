@@ -1,5 +1,5 @@
 {
-  "experiment_id": "week2_projective_fov_kinematic_baselines_v1",
+  "experiment_id": "week2_projective_fov_kinematic_baselines_v2_qa",
   "seed": 202602,
   "inference_fps": 5.0,
   "camera_fps": 25.0,
@@ -43,6 +43,7 @@
     "b3_sigma_meas": [0.25, 0.5]
   },
   "b4_particles": 256,
+  "b4_support_margin_m": 5.0,
   "episode_stride_s": 1.0,
   "max_offscreen_age_s": 10.0,
   "tuning_max_episodes_per_match": 150

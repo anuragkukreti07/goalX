@@ -38,7 +38,9 @@ class PredictionRecord:
     provenance: CausalProvenance
     existence_assumed: bool = True
     uses_oracle_visibility_category: bool = False
-    distribution_type: str = "gaussian"  # "none", "gaussian", "weighted_particles"
+    distribution_type: str = "gaussian"  # "none", "gaussian", "weighted_particles", "abstained_infeasible_complement"
+    support_margin_m: float | None = None
+    abstention_reason: str | None = None
 
     def validate(self) -> None:
         if self.provenance.last_obs_timestamp_s is not None:
