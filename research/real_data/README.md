@@ -4,12 +4,14 @@ All downloaded data and generated experiment outputs stay under
 `data/external/` and are ignored by Git. Research source and deterministic
 tests live here.
 
-## Acquired SoccerNet validation sample
+## Acquired SoccerNet validation data
 
-The current sample is `SNGS-021`, annotation v1.3. The full 11.17 GB public
-validation archive is not downloaded. A remote ZIP range reader retrieves only
-the selected sequence labels and 15 frames sampled from its first three
-seconds:
+The full public validation archive (`data/external/soccernet-gsr-2024/valid.zip`,
+11,169,497,921 bytes, verified against Hub LFS SHA-256 in
+`docs/DATASET_MANIFEST.md`) is present locally, alongside the earlier targeted
+`SNGS-021` (annotation v1.3) sample artifacts. For lightweight re-sampling
+without downloading the full archive, the remote ZIP range reader retrieves
+only a selected sequence's labels and sampled frames:
 
 ```powershell
 python research/real_data/loaders/remote_zip_sample.py `
@@ -46,6 +48,27 @@ python research/real_data/evaluation/annotation_dropout.py `
 
 The annotation-dropout report is a motion-prediction proxy. It does not test
 genuine off-camera athlete recovery.
+
+## Full-pitch tracking adapters (DFL / IDSSE & Metrica)
+
+Canonical schema (`docs/DATA_SCHEMA.md`) adapters and streaming validators for
+full-pitch optical tracking datasets:
+
+- `loaders/common_schema.py`: canonical 25-column tracking and 16-column event
+  schemas, namespaced ID helpers, and `.csv.gz` streaming writer.
+- `loaders/coordinates.py`: explicit invertible native-to-GoalX coordinate
+  transforms (`dfl_tracking_to_goalx`, `dfl_event_to_goalx`, `metrica_to_goalx`,
+  and backward-compatible `soccertrack_to_goalx`).
+- `loaders/dfl_idsse.py`: streaming Sportec XML adapter for all 7 DFL/IDSSE
+  matches (`data/external/dfl-idsse/`).
+- `loaders/metrica.py`: streaming adapter for Metrica standard CSV (`Sample_Game_1`,
+  `Sample_Game_2`) and FIFA/EPTS (`Sample_Game_3`) formats.
+- `validation/inspect_dfl.py`, `inspect_metrica.py`, `validate_tracking.py`,
+  `validate_events.py`, `visualize_sanity.py`: normalization, streaming integrity
+  validation, event synchronization checks, and sanity plots.
+- `evaluation/test_dataset_adapters.py`: deterministic fixture-based unit tests
+  for coordinate transforms, entity typing, missing values, ID namespacing,
+  event sync, and Git-ignore safeguards.
 
 ## Other tools
 
