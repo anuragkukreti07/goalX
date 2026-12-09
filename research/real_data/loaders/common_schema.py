@@ -8,7 +8,7 @@ import json
 from pathlib import Path
 from typing import Iterable, Mapping
 
-TRACKING_FIELDS: tuple[str, ...] = (
+BASE_TRACKING_FIELDS: tuple[str, ...] = (
     "dataset",
     "match_id",
     "period",
@@ -35,6 +35,14 @@ TRACKING_FIELDS: tuple[str, ...] = (
     "source_record_id",
     "coordinate_transform_id",
 )
+
+OPTIONAL_BALL_FIELDS: tuple[str, ...] = (
+    "z_m",
+    "ball_status",
+    "ball_possession",
+)
+
+TRACKING_FIELDS: tuple[str, ...] = BASE_TRACKING_FIELDS + OPTIONAL_BALL_FIELDS
 
 EVENT_FIELDS: tuple[str, ...] = (
     "dataset",

@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import csv
 from dataclasses import dataclass
+from itertools import zip_longest
 import json
 import math
 from pathlib import Path
@@ -242,7 +243,12 @@ def _normalize_standard_csv(game: MetricaGameFiles, out_dir: Path, *, compress: 
                 p["entity_id"] = make_entity_id(DATASET_NAME, match_id, str(p["name"]), "player")
                 p["team_id"] = away_team_ns
 
-            for row_h, row_a in zip(rh, ra):
+            for row_idx, (row_h, row_a) in enumerate(zip_longest(rh, ra), start=1):
+                if row_h is None or row_a is None:
+                    raise ValueError(
+                        f"Home/Away CSV row count mismatch in {match_id} at data row {row_idx}: "
+                        f"home_missing={row_h is None}, away_missing={row_a is None}"
+                    )
                 period = int(row_h[0])
                 frame_id = int(row_h[1])
                 if int(row_a[0]) != period or int(row_a[1]) != frame_id:
@@ -316,6 +322,9 @@ def _normalize_standard_csv(game: MetricaGameFiles, out_dir: Path, *, compress: 
                                 "true",
                                 f"{p['name']}:{frame_id}",
                                 TRANSFORM_METRICA_TO_GOALX,
+                                "",
+                                "",
+                                "",
                             )
                         )
                         total_rows += 1
@@ -355,6 +364,9 @@ def _normalize_standard_csv(game: MetricaGameFiles, out_dir: Path, *, compress: 
                             "false",
                             f"Ball:{frame_id}",
                             TRANSFORM_METRICA_TO_GOALX,
+                            "",
+                            "",
+                            "",
                         )
                     )
                     total_rows += 1
@@ -398,6 +410,9 @@ def _normalize_standard_csv(game: MetricaGameFiles, out_dir: Path, *, compress: 
                             "true",
                             f"Ball:{frame_id}",
                             TRANSFORM_METRICA_TO_GOALX,
+                            "",
+                            "",
+                            "",
                         )
                     )
                     total_rows += 1
@@ -667,6 +682,11 @@ def _normalize_fifa_epts(game: MetricaGameFiles, out_dir: Path, *, compress: boo
                 ts_str = f"{ts_s:.4f}"
 
                 player_tokens = parts[1].split(";")
+                if len(player_tokens) != len(slot_pids):
+                    raise ValueError(
+                        f"EPTS player slot/token length mismatch in {match_id} at frame {frame_id}: "
+                        f"expected {len(slot_pids)} slots from metadata, got {len(player_tokens)} tokens"
+                    )
                 for pid, xy_tok in zip(slot_pids, player_tokens):
                     xy_parts = xy_tok.split(",")
                     nx = _parse_float(xy_parts[0]) if len(xy_parts) >= 2 else None
@@ -704,6 +724,9 @@ def _normalize_fifa_epts(game: MetricaGameFiles, out_dir: Path, *, compress: boo
                                 "false",
                                 f"{pid}:{frame_id}",
                                 TRANSFORM_METRICA_TO_GOALX,
+                                "",
+                                "",
+                                "",
                             )
                         )
                         total_rows += 1
@@ -746,6 +769,9 @@ def _normalize_fifa_epts(game: MetricaGameFiles, out_dir: Path, *, compress: boo
                             "true",
                             f"{pid}:{frame_id}",
                             TRANSFORM_METRICA_TO_GOALX,
+                            "",
+                            "",
+                            "",
                         )
                     )
                     total_rows += 1
@@ -783,6 +809,9 @@ def _normalize_fifa_epts(game: MetricaGameFiles, out_dir: Path, *, compress: boo
                             "false",
                             f"Ball:{frame_id}",
                             TRANSFORM_METRICA_TO_GOALX,
+                            "",
+                            "",
+                            "",
                         )
                     )
                     total_rows += 1
@@ -826,6 +855,9 @@ def _normalize_fifa_epts(game: MetricaGameFiles, out_dir: Path, *, compress: boo
                             "true",
                             f"Ball:{frame_id}",
                             TRANSFORM_METRICA_TO_GOALX,
+                            "",
+                            "",
+                            "",
                         )
                     )
                     total_rows += 1

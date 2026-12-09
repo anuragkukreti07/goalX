@@ -30,9 +30,9 @@ All normalized outputs are stored under `data/external/normalized/<dataset>/<mat
 
 ---
 
-## 2. Tracking Schema (`TRACKING_FIELDS`)
+## 2. Tracking Schema (`TRACKING_FIELDS`, v1.1)
 
-One row per entity per frame (25 columns). Empty CSV fields represent `null` / unavailable values.
+One row per entity per frame (28 columns: 25 base columns `BASE_TRACKING_FIELDS` + 3 optional ball columns `OPTIONAL_BALL_FIELDS`). Empty CSV fields represent `null` / unavailable values. Validators accept both v1.1 (28 columns) and legacy v1.0 (25 columns, emitting a non-fatal schema-version warning) while enforcing exact row width on every row.
 
 | Column | Type | Description |
 |---|---|---|
@@ -57,6 +57,17 @@ One row per entity per frame (25 columns). Empty CSV fields represent `null` / u
 | `is_observed` | bool | `"true"` when finite coordinates are present in source; `"false"` for explicitly missing records (e.g., NaN ball in Metrica). |
 | `source_record_id` | string | Traceable source key (`<raw_entity>:<frame_id>`). |
 | `coordinate_transform_id` | string | Exact transform identifier from `coordinates.py`. |
+| `z_m` | float/null | Optional ball height above the pitch plane in metres (`DFL` native `Z`, empirically verified `[0.000, 26.810]` m across `1,002,644` ball frames in all 7 matches). Empty for non-ball entities and for datasets without 3D ball height (`Metrica`). |
+| `ball_status` | string/null | Optional native categorical ball-in-play status code (`DFL` native `BallStatus`: `"1"` or `"0"`, present on 100% of DFL ball frames; empirical cross-check on `J03WMX` P1 shows `512/518` = `98.8%` of `Play` events occur at `"1"`, while dead-ball restarts frequently occur at `"0"`). Preserved verbatim as `"1"`/`"0"`; empty for non-ball and `Metrica`. |
+| `ball_possession` | string/null | Optional native categorical team-possession code (`DFL` native `BallPossession`: `"1"` or `"2"`, present on 100% of DFL ball frames; empirical cross-check on `J03WMX` P1 `Play` events shows `"1"` matches Home team `188/209` = `90.0%` and `"2"` matches Guest team `291/309` = `94.2%`). Preserved verbatim as `"1"`/`"2"` without speculative player-level remapping; empty for non-ball and `Metrica`. |
+
+### Optional Ball-Field Availability by Dataset
+
+| Dataset | `z_m` | `ball_status` | `ball_possession` |
+|---|---|---|---|
+| **DFL / IDSSE** | Yes (100% of ball frames; `0.000–26.810 m`) | Yes (100% of ball frames; `"1"` / `"0"`) | Yes (100% of ball frames; `"1"` / `"2"`) |
+| **Metrica (CSV & EPTS)** | No (`null`) | No (`null`) | No (`null`) |
+| **SoccerNet GSR 2024** | No (`null`) | No (`null`) | No (`null`) |
 
 ---
 

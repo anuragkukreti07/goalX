@@ -344,6 +344,10 @@ def normalize_match(
     out_of_bounds_rows = 0
     total_tracking_rows = 0
     frameset_count = 0
+    ball_status_counts: dict[str, int] = {}
+    ball_possession_counts: dict[str, int] = {}
+    ball_z_min: float | None = None
+    ball_z_max: float | None = None
 
     try:
         for period in all_periods:
@@ -471,6 +475,22 @@ def normalize_match(
                     math.hypot(vx_mps, vy_mps) if vx_mps is not None and vy_mps is not None else None
                 )
 
+                if cur_fs_info["entity_type"] == "ball":
+                    z_m = _parse_float(attrib.get("Z"))
+                    b_status = attrib.get("BallStatus", "").strip()
+                    b_poss = attrib.get("BallPossession", "").strip()
+                    if z_m is not None:
+                        ball_z_min = z_m if ball_z_min is None else min(ball_z_min, z_m)
+                        ball_z_max = z_m if ball_z_max is None else max(ball_z_max, z_m)
+                    if b_status:
+                        ball_status_counts[b_status] = ball_status_counts.get(b_status, 0) + 1
+                    if b_poss:
+                        ball_possession_counts[b_poss] = ball_possession_counts.get(b_poss, 0) + 1
+                else:
+                    z_m = None
+                    b_status = ""
+                    b_poss = ""
+
                 source_rec_id = f"{cur_fs_info['raw_pid']}:{frame_id}"
                 cur_fs_info["writer"].writerow_tuple(
                     (
@@ -499,6 +519,9 @@ def normalize_match(
                         is_obs,
                         source_rec_id,
                         TRANSFORM_DFL_TRACKING_TO_GOALX,
+                        _fmt_float(z_m, 4),
+                        b_status,
+                        b_poss,
                     )
                 )
                 total_tracking_rows += 1
@@ -647,6 +670,11 @@ def normalize_match(
         "out_of_bounds_rows_beyond_5m_margin": out_of_bounds_rows,
         "distinct_teams_in_tracking": sorted(distinct_teams),
         "distinct_entity_counts": {k: len(v) for k, v in sorted(distinct_entities_by_type.items())},
+        "ball_attributes": {
+            "z_m_range": [round(ball_z_min, 4), round(ball_z_max, 4)] if ball_z_min is not None and ball_z_max is not None else None,
+            "ball_status_counts": ball_status_counts,
+            "ball_possession_counts": ball_possession_counts,
+        },
         "periods": [period_stats[p] for p in all_periods],
         "events": event_stats,
         "outputs": {

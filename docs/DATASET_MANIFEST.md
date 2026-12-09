@@ -26,6 +26,7 @@ On `feat/offscreen-research`, local verification confirmed `data/external/soccer
 - **Paper DOI:** https://doi.org/10.1038/s41597-025-04505-y (Bassek et al., *Scientific Data* 12, 195, 2025)
 - **License:** CC BY 4.0 (Deutsche Fußball Liga / Sportec Solutions)
 - **Dataset-card mismatch documented:** The Hugging Face README line 39 lists `J03WPY, J03WMX, J03WN1, J03WOH, J03WOY, J03WPF, J03WQF`, whereas the actual files in the repository are **`J03WMX`, `J03WN1`, `J03WOH`, `J03WOY`, `J03WPY`, `J03WQQ`, and `J03WR9`** (`J03WQQ` and `J03WR9` instead of `J03WPF` and `J03WQF`).
+- **Optional ball attributes provided (DFL only):** All `1,002,644` DFL ball frames across the 7 matches provide native `Z` (`0.000–26.810 m`), `BallStatus` (`"1"` / `"0"`), and `BallPossession` (`"1"` / `"2"`). These are preserved in canonical tracking schema v1.1 (`z_m`, `ball_status`, `ball_possession`); Metrica and SoccerNet do not provide these fields and emit `null`.
 
 ### Verified DFL/IDSSE files (23 files, `2,627,510,941` bytes)
 

@@ -156,7 +156,7 @@ Week 2 can start immediately on this verified 10-match full-pitch foundation:
 .\.venv312\Scripts\hf.exe download pysport/idsse-data --repo-type dataset --local-dir data/external/dfl-idsse --max-workers 4
 git clone --depth 1 https://github.com/metrica-sports/sample-data.git data/external/metrica-sample-data
 
-# 2. Stream-normalize all 7 DFL matches and all 3 Metrica games
+# 2. Stream-normalize all 7 DFL matches and all 3 Metrica games (emits schema v1.1 with DFL ball attributes)
 .\.venv312\Scripts\python.exe research/real_data/validation/inspect_dfl.py --raw-dir data/external/dfl-idsse --out-dir data/external/normalized
 .\.venv312\Scripts\python.exe research/real_data/validation/inspect_metrica.py --raw-dir data/external/metrica-sample-data --out-dir data/external/normalized
 
@@ -166,7 +166,41 @@ git clone --depth 1 https://github.com/metrica-sports/sample-data.git data/exter
 .\.venv312\Scripts\python.exe research/real_data/validation/visualize_sanity.py --normalized-root data/external/normalized --out-dir data/external/normalized/verification
 
 # 4. Run automated research unit tests and Git hygiene checks
-.\.venv312\Scripts\python.exe -m pytest -q research/real_data/evaluation/test_foundation.py research/real_data/evaluation/test_dataset_adapters.py
+.\.venv312\Scripts\python.exe -m pytest -q research/real_data/evaluation/test_foundation.py research/real_data/evaluation/test_dataset_adapters.py research/real_data/evaluation/test_validation_hardening.py
 git ls-files data/external
 git diff --check
 ```
+
+## 15. Week 1 QA Closure & Hardening Addendum
+
+Following independent QA review of commit `f389a6c`, targeted validator, parser, schema, and roadmap hardening was completed while keeping all raw and previously normalized data files on disk untouched:
+
+1. **Hardened event validation (`validate_events.py`):**
+   - Now verifies every event row's schema, row width, required identifiers, finite paired coordinates, bounds (`±10 m` margin), within-period monotonicity, **every non-null `frame_id`** against an actual tracking frame in the same match and period, and **every matched timestamp delta** against `max_sync_tolerance_s = 0.04 s`, strictly separating `hard_failures` from `warnings` while keeping spatial distances purely diagnostic across all periods.
+   - **Full 10-match re-validation result:** **10 / 10 matches passed** (`hard_failures=[]` on all 10 matches; `17,261` total events, `17,246` frame-synced = `99.91%`, `max_abs_time_delta_s = 0.020 s` across all 7 DFL matches and `0.000 s` across all 3 Metrica matches).
+   - **All 15 unsynced DFL events classified (`0` `in_span_unmatched`):** 10 pre-tracking `KickOff` events (`-1.61 s` to `-0.31 s`), 1 pre-tracking P2 `Play` pass (`J03WOY`, `-0.335 s`), 1 post-tracking `FinalWhistle` (`J03WN1`, `+3.80 s` past P2 end), and 3 halftime `Substitution` events (`J03WOY` × 1, `J03WR9` × 2, `period=""`). All 15 are retained legitimately with `frame_id=null`.
+
+2. **Hardened tracking validation (`validate_tracking.py`) & 87 Metrica >5 m OOB audit:**
+   - Now enforces exact row width, exact `"true"`/`"false"` `is_observed` tokens, non-empty required fields, strict observed-vs-position consistency, finite optional kinematics and non-negative speed, gross `>50 m` OOB hard failure, and non-fatal warnings for `>5 m` run-off and `>14 m/s` player speed spikes.
+   - **Full 20-file re-validation result:** **20 / 20 period files passed** (`33,627,701` rows, `0` hard failures, `0` cross-match entity ID collisions). DFL had `0` `>5 m` OOB rows and `0` `>14 m/s` player speeds; Metrica had `87` `>5 m` OOB rows and `1,630` raw finite-difference player speed spikes (`>14 m/s`, ~0.017% of player rows, preserved verbatim).
+   - **Breakdown of the 87 Metrica >5 m OOB rows (all original values preserved):**
+     - `Sample_Game_1` P1 (`9` rows, `ball`): `x_m = 110.04–111.30`, speed `9.61–9.96 m/s` — **plausible out-of-play ball run-off** behind right goal line before dead-ball NaN.
+     - `Sample_Game_2` P1 (`64` rows: `Player5` = 47, `Player1` = 17): `x_m = 110.01–110.25`, walking speed `0.70–0.97 m/s` — **plausible player run-off / celebration** behind right goal line.
+     - `Sample_Game_2` P2 (`11` rows: `Player10` = 11): `x_m = 110.01–110.06`, walking speed `0.78–1.42 m/s` — **plausible player run-off** behind right goal line.
+     - `Sample_Game_3` P2 (`3` rows: `P3573` = 3, frames `102261–102263`): `y_m = -5.18..-5.30`, **initial frame speed spike `25.60 m/s`** — **likely optical tracking glitch / substitution-area noise**.
+
+3. **Hardened Metrica stream parsers (`metrica.py`):**
+   - Replaced silent `zip()` in `_normalize_standard_csv` with `itertools.zip_longest()` raising `ValueError` on unequal Home/Away row counts; added explicit `len(player_tokens) != len(slot_pids)` check in `_normalize_fifa_epts`.
+   - Verified real Metrica source files have zero length defects (`Sample_Game_1`: `145,009 == 145,009`; `Sample_Game_2`: `141,159 == 141,159`; `Sample_Game_3`: `143,761` lines, `0` slot/token mismatches), so existing normalized files required no rewrite.
+
+4. **DFL ball attributes preserved in canonical schema v1.1 (`common_schema.py`, `dfl_idsse.py`, `metrica.py`):**
+   - Verified across all `1,002,644` DFL ball frames in 7 matches: `Z` (`0.000–26.810 m`, `0` negative, `91,283` frames `>2 m`), `BallStatus` (`"1"`: `553,105`; `"0"`: `449,539`), and `BallPossession` (`"1"`: `511,154`; `"2"`: `491,490`).
+   - Added optional columns `z_m`, `ball_status`, `ball_possession` to `TRACKING_FIELDS` (v1.1, 28 columns; `null` for non-ball entities and Metrica). Existing on-disk normalized files under `data/external/normalized/` remain untouched at v1.0 (`25` columns) per Week 1 QA preservation policy; running `inspect_dfl.py` / `inspect_metrica.py` will materialize v1.1 whenever needed for Week 4 ball/phase conditioning.
+
+5. **Roadmap alignment (`docs/RESEARCH_ROADMAP.md`):**
+   - Aligned Weeks 0–6 to the agreed sequence (making Week 5 neural learning explicitly conditional on Week 4 training-free baseline gaps) and added the Fortuna Düsseldorf grouped team-held-out evaluation plan alongside LOMO and zero-shot Metrica.
+
+6. **Expanded automated test suite:**
+   - Added `research/real_data/evaluation/test_validation_hardening.py` (10 targeted QA tests).
+   - Research suite (`test_foundation.py`, `test_dataset_adapters.py`, `test_validation_hardening.py`): **26 passed in 1.66 s**.
+   - Full repository suite (`tests/` + `research/real_data/evaluation/`, with `YOLO_CONFIG_DIR` set to `%TEMP%` and system `powershell.exe` on PATH): **40 / 40 passed** (`39 passed` in combined run + `1 passed` for `test_full_synthetic_powershell_orchestrator` when bypassing the sandbox-restricted WindowsApps `pwsh` alias).

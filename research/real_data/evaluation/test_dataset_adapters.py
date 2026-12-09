@@ -150,11 +150,11 @@ def _build_dfl_fixture(tmp_path: Path) -> DFLMatchFiles:
       <Frame N="100" T="2023-05-27T13:30:00.000+00:00" X="0.00" Y="-5.00" S="0.00" />
     </FrameSet>
     <FrameSet GameSection="firstHalf" MatchId="DFL-MAT-TEST01" TeamId="BALL" PersonId="B_1">
-      <Frame N="100" T="2023-05-27T13:30:00.000+00:00" X="-10.00" Y="20.00" Z="0.00" S="0.00" />
-      <Frame N="101" T="2023-05-27T13:30:00.040+00:00" X="-9.50" Y="19.80" Z="0.00" S="36.00" />
+      <Frame N="100" T="2023-05-27T13:30:00.000+00:00" X="-10.00" Y="20.00" Z="0.15" S="0.00" BallPossession="1" BallStatus="1" />
+      <Frame N="101" T="2023-05-27T13:30:00.040+00:00" X="-9.50" Y="19.80" Z="2.45" S="36.00" BallPossession="2" BallStatus="0" />
     </FrameSet>
     <FrameSet GameSection="secondHalf" MatchId="DFL-MAT-TEST01" TeamId="BALL" PersonId="B_1">
-      <Frame N="2000" T="2023-05-27T14:30:00.000+00:00" X="0.00" Y="0.00" Z="0.00" S="0.00" />
+      <Frame N="2000" T="2023-05-27T14:30:00.000+00:00" X="0.00" Y="0.00" Z="0.00" S="0.00" BallPossession="1" BallStatus="1" />
     </FrameSet>
   </Positions>
 </PutDataRequest>
@@ -217,6 +217,13 @@ def test_dfl_streaming_adapter_entities_velocity_gaps_and_event_sync(tmp_path: P
     ball_rows = [r for r in p1_rows if r["entity_type"] == "ball"]
     assert all(r["team_id"] == "" for r in ball_rows)
     assert float(ball_rows[1]["speed_mps"]) == pytest.approx(10.0)  # 36 km/h / 3.6
+    # Verify DFL ball attributes preserved on ball rows and empty on non-ball rows
+    assert float(ball_rows[0]["z_m"]) == pytest.approx(0.15)
+    assert float(ball_rows[1]["z_m"]) == pytest.approx(2.45)
+    assert ball_rows[0]["ball_status"] == "1" and ball_rows[1]["ball_status"] == "0"
+    assert ball_rows[0]["ball_possession"] == "1" and ball_rows[1]["ball_possession"] == "2"
+    assert all(r["z_m"] == "" and r["ball_status"] == "" and r["ball_possession"] == "" for r in gk_rows)
+    assert report["ball_attributes"]["z_m_range"] == [0.0, 2.45]
 
     # Period 2 timestamp resets to 0.0
     p2_rows = list(iter_csv_rows(report["outputs"]["tracking_by_period"]["2"]))
@@ -232,11 +239,11 @@ def test_dfl_streaming_adapter_entities_velocity_gaps_and_event_sync(tmp_path: P
     assert float(ev_rows[1]["start_y_m"]) == pytest.approx(14.0)  # 68 - 54 = 14.0 matches LB!
 
     # Run independent validators on normalized outputs
-    v_trk = validate_tracking_file(report["outputs"]["tracking_by_period"]["1"])
+    v_trk = validate_tracking_file(report["outputs"]["tracking_by_period"]["1"], require_v1_1=True)
     assert v_trk["passed"] is True
     v_ev = validate_match_events(out_dir / "dfl_idsse" / "DFL-MAT-TEST01")
     assert v_ev["passed"] is True
-    assert v_ev["median_sync_player_distance_m"] == pytest.approx(0.0)
+    assert v_ev["diagnostic_median_sync_player_distance_m"] == pytest.approx(0.0)
 
 
 def test_metrica_standard_csv_adapter_preserves_missing_ball_and_syncs_events(tmp_path: Path):
@@ -292,7 +299,8 @@ def test_metrica_standard_csv_adapter_preserves_missing_ball_and_syncs_events(tm
     # Event coordinates match Player2 tracking at frame 1
     v_ev = validate_match_events(out_dir / "metrica" / "Sample_Game_T1")
     assert v_ev["passed"] is True
-    assert v_ev["median_sync_player_distance_m"] == pytest.approx(0.0)
+    assert v_ev["diagnostic_median_sync_player_distance_m"] == pytest.approx(0.0)
+    assert all(r["z_m"] == "" and r["ball_status"] == "" and r["ball_possession"] == "" for r in p1)
 
 
 def test_metrica_fifa_epts_adapter_handles_substitutions_and_goalkeepers(tmp_path: Path):
