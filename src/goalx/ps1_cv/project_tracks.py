@@ -111,13 +111,14 @@ def _check_homography(H_data, force: bool = False) -> float:
 # ─────────────────────────────────────────────────────────────────
 
 def _project_all(df: pd.DataFrame, H_data,
-                 pitch_w: int, pitch_h: int) -> pd.DataFrame:
+                 pitch_w: int, pitch_h: int,
+                 image_size: tuple[int, int] = (1920, 1080)) -> pd.DataFrame:
     """
     Vectorised projection of all bounding-box foot points.
     Includes an Edge Filter to destroy off-screen sideline officials.
     """
     projected_rows = []
-    IMG_W, IMG_H = 1920, 1080  # SNMOT-193 video resolution
+    IMG_W, IMG_H = image_size
     
     for frame_id, group in df.groupby("frame_id"):
         if isinstance(H_data, dict):
@@ -298,12 +299,13 @@ class CameraMovementCorrector:
 
 class TrackProjector:
     def __init__(self, tracks_path, homography_path, pitch_path,
-                 out_dir, force: bool = False):
+                 out_dir, force: bool = False, frames_dir=None):
         self.tracks_path     = tracks_path
         self.homography_path = str(homography_path)
         self.pitch_path      = pitch_path
         self.out_dir         = Path(out_dir)
         self.force           = force
+        self.frames_dir      = Path(frames_dir) if frames_dir else None
         self.H               = None
         self.df              = None
 
@@ -335,7 +337,10 @@ class TrackProjector:
             
         else:
             data    = np.load(self.homography_path)
-            self.H  = data["H"].astype(np.float32)
+            matrix_key = "H" if "H" in data else "homography" if "homography" in data else None
+            if matrix_key is None:
+                raise ValueError(f"No homography matrix found in {self.homography_path}; expected key 'H'.")
+            self.H  = data[matrix_key].astype(np.float32)
             inliers = int(np.sum(data["status"])) if "status" in data else "?"
             n_pts   = len(data["frame_pts"]) if "frame_pts" in data else "?"
             print(f"  ✔  Static H loaded  ({n_pts} calibration points,  "
@@ -373,27 +378,39 @@ class TrackProjector:
             raise FileNotFoundError(f"Cannot read pitch: {self.pitch_path}")
         pitch_h, pitch_w = pitch_img.shape[:2]
 
-        # ── Camera movement correction ────────────────────────────
-        frames_dir = "data/raw_videos/tracking/test3/SNMOT-193/img1"
-        first_frame = frames_dir + "/000001.jpg"
-        corrector = CameraMovementCorrector(first_frame)
-        frame_ids = sorted(self.df['frame_id'].unique().tolist())
-        print("  Computing camera movement via optical flow ...")
-        corrector.compute_all(frames_dir, frame_ids)
-
-        # Subtract camera movement from bounding boxes before projection
-        self.df = self.df.copy()
-        for fid, group_idx in self.df.groupby('frame_id').groups.items():
-            dx, dy = corrector.get(fid)
-            if 'x1' in self.df.columns:
-                self.df.loc[group_idx, 'x1'] -= dx
-                self.df.loc[group_idx, 'x2'] -= dx
-                self.df.loc[group_idx, 'y1'] -= dy
-                self.df.loc[group_idx, 'y2'] -= dy
+        # Camera-motion correction is only meaningful with explicitly supplied
+        # frames and a static H. A per-frame H already models camera movement;
+        # applying optical-flow offsets on top would compensate twice.
+        image_size = (1920, 1080)
+        if self.frames_dir and self.frames_dir.is_dir():
+            sample = next(iter(sorted(self.frames_dir.glob("*.jpg"))), None)
+            if sample is not None:
+                sample_img = cv2.imread(str(sample))
+                if sample_img is not None:
+                    image_size = (sample_img.shape[1], sample_img.shape[0])
+            if not isinstance(self.H, dict):
+                first_fid = int(self.df["frame_id"].min())
+                candidates = [self.frames_dir / f"{first_fid:06d}.jpg",
+                              self.frames_dir / f"{first_fid:05d}.jpg"]
+                first_frame = next((path for path in candidates if path.exists()), None)
+                if first_frame:
+                    corrector = CameraMovementCorrector(str(first_frame))
+                    frame_ids = sorted(self.df["frame_id"].unique().tolist())
+                    print(f"  Computing camera movement via optical flow from {self.frames_dir} ...")
+                    corrector.compute_all(str(self.frames_dir), frame_ids)
+                    self.df = self.df.copy()
+                    for fid, group_idx in self.df.groupby("frame_id").groups.items():
+                        dx, dy = corrector.get(fid)
+                        self.df.loc[group_idx, ["x1", "x2"]] -= dx
+                        self.df.loc[group_idx, ["y1", "y2"]] -= dy
+                else:
+                    print(f"  Camera correction skipped: no frame {first_fid:06d}.jpg in {self.frames_dir}")
+        else:
+            print("  Camera correction skipped: pass --frames-dir to enable it.")
 
         # ── Project ───────────────────────────────────────────────
         print("  Projecting foot points through H …")
-        projected_df = _project_all(self.df, self.H, pitch_w, pitch_h)
+        projected_df = _project_all(self.df, self.H, pitch_w, pitch_h, image_size=image_size)
         
         if isinstance(self.H, dict):
             projected_df = _interpolate_bad_frames(projected_df, self.H, cond_threshold=1_000_000)
@@ -455,6 +472,7 @@ def _parse_args():
                    help="Output directory")
     p.add_argument("--force",       action="store_true",
                    help="Continue even if H condition number is dangerously high")
+    p.add_argument("--frames-dir", help="Optional frame folder for resolution detection and static-H camera-motion correction")
     return p.parse_args()
 
 
@@ -466,4 +484,5 @@ if __name__ == "__main__":
         pitch_path      = args.pitch,
         out_dir         = args.out_dir,
         force           = args.force,
+        frames_dir      = args.frames_dir,
     ).run()

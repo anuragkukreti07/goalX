@@ -66,9 +66,11 @@ def smooth_tracks(df: pd.DataFrame,
             xs_clean[jump > 150] = np.nan
             ys_clean[jump > 150] = np.nan
             
-            # Interpolate over the nuked frames to keep the ball path realistic
-            smooth_x[idx] = pd.Series(xs_clean).interpolate(method='linear', limit_direction='both').to_numpy()
-            smooth_y[idx] = pd.Series(ys_clean).interpolate(method='linear', limit_direction='both').to_numpy()
+            # Keep unobserved / rejected frames missing. Interpolation here
+            # invents ball positions and can make event extraction consume a
+            # stale or fabricated trajectory.
+            smooth_x[idx] = xs_clean
+            smooth_y[idx] = ys_clean
             continue
 
         # ── Physics clamp for players ─────────────────────────────

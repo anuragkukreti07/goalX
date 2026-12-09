@@ -77,6 +77,7 @@ POSSESSION_MIN_DURATION   = 3    # frames — debounce to suppress flicker
 # PRESSURE: multiple opponents within this radius of the ball-carrier
 PRESSURE_RADIUS_PX   = 200       # px
 PRESSURE_MIN_PLAYERS = 2         # at least N opponents converging
+EVENT_COLUMNS = ["frame_id", "event_type", "track_id", "x", "y", "detail"]
 
 
 # ─────────────────────────────────────────────────────────────────
@@ -340,7 +341,7 @@ def run(
 
     if ball_df.empty:
         print("  ⚠  No projected ball found (track_id = -1). Skipping events.")
-        pd.DataFrame(columns=["frame_id", "event_type"]).to_csv(out_path, index=False)
+        pd.DataFrame(columns=EVENT_COLUMNS).to_csv(out_path, index=False)
         return pd.DataFrame()
 
     # Calculate Ball Kinematics
@@ -370,7 +371,7 @@ def run(
 
     if all_events.empty:
         print("\n  ⚠  No events detected. Check thresholds.")
-        pd.DataFrame(columns=["frame_id", "event_type"]).to_csv(out_path, index=False)
+        pd.DataFrame(columns=EVENT_COLUMNS).to_csv(out_path, index=False)
         return all_events
 
     all_events.sort_values("frame_id", inplace=True, ignore_index=True)

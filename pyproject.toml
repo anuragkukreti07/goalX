@@ -5,6 +5,28 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "goalx"
 version = "0.1.0"
+requires-python = ">=3.10"
+dependencies = [
+    "numpy>=1.26,<3",
+    "pandas>=2.2,<3",
+    "opencv-python>=4.10,<5",
+    "matplotlib>=3.9",
+    "tqdm>=4.66",
+    "scipy>=1.13",
+    "scikit-learn>=1.5",
+    "shapely>=2.0",
+    "networkx>=3.3",
+    "joblib>=1.4",
+    "PyYAML>=6.0",
+    "Pillow>=10.4",
+    "torch>=2.7",
+    "torchvision>=0.22",
+    "ultralytics>=8.3",
+    "sahi>=0.11",
+    "lap>=0.5.12",
+    "SoccerNet>=0.1",
+    "huggingface_hub>=0.30",
+]
 
 [tool.setuptools.packages.find]
 where = ["src"]

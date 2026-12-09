@@ -24,6 +24,7 @@ from goalx.ps1_cv.bytetrack.byte_tracker import BYTETracker
 TRACK_THRESH  = 0.50    # minimum detection confidence to init a track
 MATCH_THRESH  = 0.80    # IoU threshold for track-detection association
 TRACK_BUFFER  = 90      # frames to keep a lost track alive (3 s @ 25 fps)
+TRACK_COLUMNS = ["frame_id", "track_id", "x1", "y1", "x2", "y2", "class_id", "conf"]
 
 
 # ─────────────────────────────────────────────────────────────────
@@ -138,7 +139,7 @@ def run_tracking(
                 "conf":     float(t.score),
             })
 
-    result_df = pd.DataFrame(tracked_rows)
+    result_df = pd.DataFrame(tracked_rows, columns=TRACK_COLUMNS)
     
     # Safely create parent directories
     output_csv.parent.mkdir(parents=True, exist_ok=True)
