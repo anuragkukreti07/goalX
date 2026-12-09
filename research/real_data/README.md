@@ -70,6 +70,26 @@ full-pitch optical tracking datasets:
   for coordinate transforms, entity typing, missing values, ID namespacing,
   event sync, and Git-ignore safeguards.
 
+## Week 2: Projective Camera Simulator & Causal Kinematic Baselines
+
+See `docs/WEEK2_SIMULATOR_AND_BASELINES.md` for full geometry, assumptions, and results:
+
+- `visibility/camera.py`: parameterized projective broadcast camera (`ProjectiveCamera`,
+  `H_pitch_to_img`/`H_img_to_pitch`, unclipped + pitch-clipped trapezoidal polygons,
+  numerical conditioning & horizon guards).
+- `visibility/policies.py`: 4 causal 25 Hz synthetic camera policies (`tight_follow`,
+  `medium_broadcast`, `wide_tactical`, `high_lag_broadcast`) with pan/zoom lag, dead-zone,
+  and deterministic jitter.
+- `visibility/visibility_sim.py`: 4-class missingness taxonomy separating
+  `camera_excluded_offscreen` from independent synthetic `in_fov_detector_miss`.
+- `baselines/contract.py`, `baselines/kinematic.py`: standardized `PredictionRecord` contract
+  and causal training-free `B0–B4` kinematic baselines (exact OU-Kalman `B3` and
+  FOV-complement particle-conditioned `B4` with `uses_oracle_visibility_category=True`).
+- `configs/week2_benchmark.json`, `evaluation/data_loader.py`, `evaluation/week2_metrics.py`,
+  `evaluation/week2_benchmark.py`, `evaluation/week2_plots.py`, `evaluation/test_week2.py`:
+  reproducible DFL LOMO, Fortuna grouped sensitivity, Metrica zero-shot, 4-policy check,
+  7 diagnostic plots, and 11 causality/geometry/FOV-guard unit tests.
+
 ## Other tools
 
 - `loaders/download_hf.py`: selected Hugging Face files with Hub size checks.

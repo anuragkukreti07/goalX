@@ -1,0 +1,49 @@
+{
+  "experiment_id": "week2_projective_fov_kinematic_baselines_v1",
+  "seed": 202602,
+  "inference_fps": 5.0,
+  "camera_fps": 25.0,
+  "primary_camera_policy": "medium_broadcast",
+  "camera_policies": [
+    "tight_follow",
+    "medium_broadcast",
+    "wide_tactical",
+    "high_lag_broadcast"
+  ],
+  "detector_dropout": {
+    "miss_rate": 0.05,
+    "mean_burst_steps": 3.0,
+    "seed": 202603
+  },
+  "horizons_s": [0.4, 1.0, 2.0, 3.0, 5.0, 8.0],
+  "horizon_tolerance_s": 0.2,
+  "fortuna_dusseldorf_matches": [
+    "DFL-MAT-J03WOH",
+    "DFL-MAT-J03WOY",
+    "DFL-MAT-J03WPY",
+    "DFL-MAT-J03WQQ",
+    "DFL-MAT-J03WR9"
+  ],
+  "non_fortuna_dfl_matches": [
+    "DFL-MAT-J03WMX",
+    "DFL-MAT-J03WN1"
+  ],
+  "metrica_zero_shot_matches": [
+    "Sample_Game_1",
+    "Sample_Game_2",
+    "Sample_Game_3"
+  ],
+  "tuning_grid": {
+    "b1_diffusivity_m2ps": [1.5, 3.0, 6.0],
+    "b2_window_s": [0.6, 1.0],
+    "b2_damping_gamma": [0.35, 0.7, 1.2],
+    "b2_q_pos": [0.6, 1.5],
+    "b3_theta": [0.35, 0.7, 1.2],
+    "b3_sigma_a": [2.0, 3.5, 5.0],
+    "b3_sigma_meas": [0.25, 0.5]
+  },
+  "b4_particles": 256,
+  "episode_stride_s": 1.0,
+  "max_offscreen_age_s": 10.0,
+  "tuning_max_episodes_per_match": 150
+}
