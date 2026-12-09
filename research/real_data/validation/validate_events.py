@@ -111,7 +111,9 @@ def validate_match_events(
     oob_coords = 0
     non_monotonic_within_period = 0
 
-    synced_events = 0
+    frame_id_populated_events = 0
+    frame_matched_events = 0
+    tolerance_compliant_events = 0
     missing_matched_frames = 0
     sync_tolerance_violations = 0
     max_abs_time_delta_s: float | None = None
@@ -193,10 +195,11 @@ def validate_match_events(
                 if fid is None:
                     invalid_frame_id_rows += 1
                 else:
-                    synced_events += 1
+                    frame_id_populated_events += 1
                     if period is None or period not in clocks or fid not in clocks[period]:
                         missing_matched_frames += 1
                     else:
+                        frame_matched_events += 1
                         trk_ts = clocks[period][fid]
                         if ts is None:
                             invalid_timestamp_rows += 1
@@ -206,6 +209,8 @@ def validate_match_events(
                                 max_abs_time_delta_s = delta
                             if delta > max_sync_tolerance_s + 1e-9:
                                 sync_tolerance_violations += 1
+                            else:
+                                tolerance_compliant_events += 1
                         if (
                             r["player_id"]
                             and r["start_x_m"]
@@ -226,7 +231,8 @@ def validate_match_events(
                         unsynced_breakdown["in_span_unmatched"] += 1
 
     unsynced_events = sum(unsynced_breakdown.values())
-    sync_coverage = (synced_events / row_count) if row_count > 0 else 0.0
+    sync_coverage = (frame_matched_events / row_count) if row_count > 0 else 0.0
+    tolerance_sync_coverage = (tolerance_compliant_events / row_count) if row_count > 0 else 0.0
 
     # Build hard_failures vs warnings
     if row_count == 0:
@@ -338,9 +344,13 @@ def validate_match_events(
         "warnings": warnings,
         "max_sync_tolerance_s": max_sync_tolerance_s,
         "event_count": row_count,
-        "synced_events": synced_events,
+        "frame_id_populated_events": frame_id_populated_events,
+        "frame_matched_events": frame_matched_events,
+        "tolerance_compliant_events": tolerance_compliant_events,
+        "synced_events": frame_matched_events,
         "unsynced_events": unsynced_events,
         "sync_coverage": round(sync_coverage, 6),
+        "tolerance_sync_coverage": round(tolerance_sync_coverage, 6),
         "unsynced_breakdown": unsynced_breakdown,
         "missing_matched_frames": missing_matched_frames,
         "sync_tolerance_violations": sync_tolerance_violations,

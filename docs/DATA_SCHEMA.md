@@ -30,9 +30,9 @@ All normalized outputs are stored under `data/external/normalized/<dataset>/<mat
 
 ---
 
-## 2. Tracking Schema (`TRACKING_FIELDS`, v1.1)
+## 2. Tracking Schema (`TRACKING_FIELDS`, v1.2)
 
-One row per entity per frame (28 columns: 25 base columns `BASE_TRACKING_FIELDS` + 3 optional ball columns `OPTIONAL_BALL_FIELDS`). Empty CSV fields represent `null` / unavailable values. Validators accept both v1.1 (28 columns) and legacy v1.0 (25 columns, emitting a non-fatal schema-version warning) while enforcing exact row width on every row.
+One row per entity per frame (28 columns: 25 base columns `BASE_TRACKING_FIELDS` + 3 optional source-native ball columns `OPTIONAL_BALL_FIELDS`). Empty CSV fields represent `null` / unavailable values. Validators accept both v1.2 (28 columns) and legacy v1.0 (25 columns, emitting a non-fatal schema-version warning) while enforcing exact row width on every row.
 
 | Column | Type | Description |
 |---|---|---|
@@ -57,17 +57,22 @@ One row per entity per frame (28 columns: 25 base columns `BASE_TRACKING_FIELDS`
 | `is_observed` | bool | `"true"` when finite coordinates are present in source; `"false"` for explicitly missing records (e.g., NaN ball in Metrica). |
 | `source_record_id` | string | Traceable source key (`<raw_entity>:<frame_id>`). |
 | `coordinate_transform_id` | string | Exact transform identifier from `coordinates.py`. |
-| `z_m` | float/null | Optional ball height above the pitch plane in metres (`DFL` native `Z`, empirically verified `[0.000, 26.810]` m across `1,002,644` ball frames in all 7 matches). Empty for non-ball entities and for datasets without 3D ball height (`Metrica`). |
-| `ball_status` | string/null | Optional native categorical ball-in-play status code (`DFL` native `BallStatus`: `"1"` or `"0"`, present on 100% of DFL ball frames; empirical cross-check on `J03WMX` P1 shows `512/518` = `98.8%` of `Play` events occur at `"1"`, while dead-ball restarts frequently occur at `"0"`). Preserved verbatim as `"1"`/`"0"`; empty for non-ball and `Metrica`. |
-| `ball_possession` | string/null | Optional native categorical team-possession code (`DFL` native `BallPossession`: `"1"` or `"2"`, present on 100% of DFL ball frames; empirical cross-check on `J03WMX` P1 `Play` events shows `"1"` matches Home team `188/209` = `90.0%` and `"2"` matches Guest team `291/309` = `94.2%`). Preserved verbatim as `"1"`/`"2"` without speculative player-level remapping; empty for non-ball and `Metrica`. |
+| `z_native` | float/null | Optional source-native ball elevation attribute (`DFL` native `Z`, present on 100% of `1,002,644` DFL ball frames; observed range `0.000–26.810`). **Unit status: unspecified in authoritative source documentation** (neither local XML headers nor Bassek et al., 2025 explicitly state a formal unit for `Z`; therefore preserved verbatim as `z_native`, never assumed to be metres and excluded from Week 2 physics). Empty for non-ball entities and for `Metrica`. |
+| `ball_status` | string/null | Optional native categorical ball-status code (`DFL` native `BallStatus`: `"1"` = active/in-play, `"0"` = inactive/dead per Bassek et al., 2025; present on 100% of DFL ball frames; empirical cross-check on `J03WMX` P1 shows `512/518` = `98.8%` of `Play` events at `"1"`). Preserved verbatim as `"1"`/`"0"`; empty for non-ball and `Metrica`. |
+| `ball_possession` | string/null | Optional native categorical team-possession code (`DFL` native `BallPossession`: `"1"` = Home team, `"2"` = Away/Guest team per Bassek et al., 2025; present on 100% of DFL ball frames; empirical cross-check on `J03WMX` P1 `Play` events shows `"1"` matches Home team `90.0%` and `"2"` matches Guest team `94.2%`). Preserved verbatim as `"1"`/`"2"`; empty for non-ball and `Metrica`. |
 
 ### Optional Ball-Field Availability by Dataset
 
-| Dataset | `z_m` | `ball_status` | `ball_possession` |
+| Dataset | `z_native` | `ball_status` | `ball_possession` |
 |---|---|---|---|
-| **DFL / IDSSE** | Yes (100% of ball frames; `0.000–26.810 m`) | Yes (100% of ball frames; `"1"` / `"0"`) | Yes (100% of ball frames; `"1"` / `"2"`) |
+| **DFL / IDSSE** | Yes (100% of ball frames; unit unspecified) | Yes (100% of ball frames; `"1"` / `"0"`) | Yes (100% of ball frames; `"1"` / `"2"`) |
 | **Metrica (CSV & EPTS)** | No (`null`) | No (`null`) | No (`null`) |
 | **SoccerNet GSR 2024** | No (`null`) | No (`null`) | No (`null`) |
+
+### Native Clock Audit (Metrica Standard CSV vs. FIFA/EPTS)
+
+- **Metrica `Sample_Game_1` & `Sample_Game_2` (`standard_csv`):** Direct audit of all `145,006` rows (Game 1) and `141,156` rows (Game 2) across both Home and Away CSVs confirmed `0` frame gaps and exact **`0.000000000 s`** residual between per-period native `Time [s]` deltas (`Time[s] - Time_period_start[s]`) and frame-derived `(frame_id - period_start_frame) / 25.0`. `_normalize_standard_csv` explicitly validates this clock identity (`tolerance = 1e-3 s`) and raises `ValueError` on inconsistent clocks.
+- **Metrica `Sample_Game_3` (`fifa_epts`):** `Sample_Game_3_tracking.txt` records integer `frameCount` without per-frame wall-clock timestamps; `Sample_Game_3_metadata.xml` supplies `<FrameRate>25</FrameRate>`, `<Session><Start>2019-02-21T03:30:07.000Z</Start>`, and explicit period frame bounds (`1..69661` and `69662..143761`). Canonical period-relative `timestamp_s` is computed as `(frame_id - period_start_frame) / 25.0`, matching `Sample_Game_3_events.json` (`frame` and `time = frame / 25.0`).
 
 ---
 

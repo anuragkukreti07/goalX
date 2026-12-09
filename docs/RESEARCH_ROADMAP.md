@@ -1,6 +1,6 @@
-# GoalX Six-Week Research Roadmap (Aligned)
+# GoalX Week 0–6 Research Roadmap (Aligned)
 
-This roadmap defines the locked six-week research sequence for GoalX on branch `feat/offscreen-research`.
+This roadmap defines the locked seven-stage (Week 0–6) research sequence for GoalX on branch `feat/offscreen-research`.
 
 ## Core Scientific Position
 
@@ -29,7 +29,7 @@ No broad population-level generalization claims will be made beyond what this 10
 
 ---
 
-## Six-Week Execution Sequence
+## Week 0–6 Execution Sequence
 
 | Week | Phase | Primary Objective | Exit Gate |
 |---|---|---|---|
@@ -37,6 +37,6 @@ No broad population-level generalization claims will be made beyond what this 10
 | **Week 1** | Full-Pitch Data Acquisition & Verified Normalization | Acquire and checksum-verify DFL/IDSSE (7 matches) and Metrica sample data (3 matches, incl. FIFA/EPTS); inspect native formats, DFL ball attributes (`Z`, `BallStatus`, `BallPossession`), and coordinate conventions; implement hardened streaming adapters, validators, visual sanity checks, and deterministic tests. | Verified canonical full-pitch foundation on disk (Git-ignored), hardened tracking/event validators, invertible coordinate transforms, and automated test suite passing. *(Complete)* |
 | **Week 2** | Projective Camera-Frustum Simulator & Corrected Training-Free Baselines | Build a projective trapezoidal broadcast camera-frustum simulator $\mathcal{V}_t$ (ball-following with pan/zoom lag) replacing the rectangular pitch-space mask; fix and tune core kinematic/geometric training-free baselines (`Last-Observed`, windowed `Damped-CV`, properly tuned `OU-Kalman`, and `OU-Kalman + FOV-complement truncation`). | Reproducible projective-FOV simulation and corrected kinematic/geometric baseline scores on DFL + Metrica. |
 | **Week 3** | Evaluation Metrics, Benchmark Protocol & Leakage Controls | Finalize the probabilistic benchmark harness: proper scoring rules (NLL, Energy Score / 2D CRPS), HDR calibration & sharpness, horizon/role/phase stratification, FOV/kinematic plausibility checks, causal-mutation leakage tests, context-shuffle placebo controls, and match-clustered block bootstrap testing (LOMO + grouped Fortuna check + zero-shot Metrica). | Locked, leakage-tested benchmark suite ready to score tactical baselines fairly. |
-| **Week 4** | Training-Free Team-Shape OU, Role-Anchored Centroid Voting & Ball/Phase Conditioning | Implement and evaluate training-free tactical estimators: causal role-anchored team centroid voting (de-biasing viewport shift), team-shape Ornstein-Uhlenbeck drift, and possession/ball/phase conditioning (leveraging DFL ball `z_m`, `ball_status`, `ball_possession` where available) combined with $\mathcal{V}_t^c$ constraints. | Complete Week 4 falsification comparison against Week 2 kinematic + FOV baselines, establishing whether a meaningful residual gap exists to justify learned modeling. |
+| **Week 4** | Training-Free Team-Shape OU, Role-Anchored Centroid Voting & Ball/Phase Conditioning | Implement and evaluate training-free tactical estimators: causal role-anchored team centroid voting (de-biasing viewport shift), team-shape Ornstein-Uhlenbeck drift, and possession/ball/phase conditioning (leveraging DFL `ball_status` and `ball_possession` where available) combined with $\mathcal{V}_t^c$ constraints. | Complete Week 4 falsification comparison against Week 2 kinematic + FOV baselines, establishing whether a meaningful residual gap exists to justify learned modeling. |
 | **Week 5** | Identity/Re-Entry Layer & **Conditional** Compact Learned Model | Implement identity/re-entry uncertainty tracking (separating known IDs from anonymous role-slot occupancy when tracks fragment across long exits). **Conditionally**—*only if Week 4 training-free baselines leave a practically meaningful remaining gap*—implement and evaluate a compact residual model (RTX 5060 8 GB budget, `<1M` params at 5 Hz) under the locked Week 3 protocol. | Verified re-entry / anonymous-slot handling and explicit go/no-go evidence on whether learned modeling beats Week 4 training-free baselines. |
 | **Week 6** | Final Validation, Integration, Uncertainty-Aware Visualization & Research Demonstration | Propagate calibrated off-screen spatial distributions into downstream velocity-aware Monte Carlo Pitch Control and team-shape intervals; stress-test under broadcast-realistic noise/calibration error; produce uncertainty-aware visual demonstrations and final candid research report. | Complete end-to-end verified research demonstration with calibrated uncertainty overlays and candid failure-mode analysis. |

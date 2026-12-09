@@ -37,7 +37,7 @@ BASE_TRACKING_FIELDS: tuple[str, ...] = (
 )
 
 OPTIONAL_BALL_FIELDS: tuple[str, ...] = (
-    "z_m",
+    "z_native",
     "ball_status",
     "ball_possession",
 )

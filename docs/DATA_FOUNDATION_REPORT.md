@@ -4,7 +4,7 @@
 
 Week 0 (research branch freeze/setup and documentation reconciliation) and Week 1 (full-pitch dataset acquisition, format inspection, streaming normalization, integrity validation, visual sanity checking, and deterministic unit testing) are **complete** on branch `feat/offscreen-research`.
 
-- **10 complete full-pitch matches** (7 elite Bundesliga 1 & 2 matches from DFL/IDSSE + 3 sample matches from Metrica Sports, including FIFA/EPTS `Sample_Game_3`) were acquired, checksum-verified, and stream-normalized into a single canonical metric schema (**`33,627,701` tracking rows** and **`17,261` synchronized events**).
+- **10 complete full-pitch matches** (7 elite Bundesliga 1 & 2 matches from DFL/IDSSE + 3 sample matches from Metrica Sports, including FIFA/EPTS `Sample_Game_3`) were acquired, checksum-verified, and stream-normalized into a single canonical metric schema (**`33,627,701` tracking rows** and **`17,261` parsed event records**: **`17,246` frame-matched events** plus **`15` retained boundary/halftime events** legitimately carrying `frame_id=null`).
 - All 20 normalized period tracking files and all 10 normalized event files passed independent streaming integrity checks with **zero schema errors, zero non-finite coordinates, zero non-monotonic per-entity frames, and zero cross-match entity ID collisions**.
 - No models were trained, no Week 2 simulator or baselines were built, `.venv312` was not modified, no gated datasets were accessed, and zero raw or normalized dataset files are tracked by Git.
 
@@ -191,11 +191,11 @@ Following independent QA review of commit `f389a6c`, targeted validator, parser,
 
 3. **Hardened Metrica stream parsers (`metrica.py`):**
    - Replaced silent `zip()` in `_normalize_standard_csv` with `itertools.zip_longest()` raising `ValueError` on unequal Home/Away row counts; added explicit `len(player_tokens) != len(slot_pids)` check in `_normalize_fifa_epts`.
-   - Verified real Metrica source files have zero length defects (`Sample_Game_1`: `145,009 == 145,009`; `Sample_Game_2`: `141,159 == 141,159`; `Sample_Game_3`: `143,761` lines, `0` slot/token mismatches), so existing normalized files required no rewrite.
+   - Verified real Metrica source files have zero length defects (`Sample_Game_1`: `145,009 == 145,009`; `Sample_Game_2`: `141,159 == 141,159`; `Sample_Game_3`: `143,761` lines, `0` slot/token mismatches) and verified Metrica standard CSV native `Time [s]` matches `(frame_id - period_start_frame) / 25.0` with exact `0.000000000 s` maximum residual across all `286,162` rows (`0` frame gaps), so existing normalized files required no rewrite.
 
-4. **DFL ball attributes preserved in canonical schema v1.1 (`common_schema.py`, `dfl_idsse.py`, `metrica.py`):**
-   - Verified across all `1,002,644` DFL ball frames in 7 matches: `Z` (`0.000–26.810 m`, `0` negative, `91,283` frames `>2 m`), `BallStatus` (`"1"`: `553,105`; `"0"`: `449,539`), and `BallPossession` (`"1"`: `511,154`; `"2"`: `491,490`).
-   - Added optional columns `z_m`, `ball_status`, `ball_possession` to `TRACKING_FIELDS` (v1.1, 28 columns; `null` for non-ball entities and Metrica). Existing on-disk normalized files under `data/external/normalized/` remain untouched at v1.0 (`25` columns) per Week 1 QA preservation policy; running `inspect_dfl.py` / `inspect_metrica.py` will materialize v1.1 whenever needed for Week 4 ball/phase conditioning.
+4. **DFL ball attributes preserved as source-native fields in canonical schema v1.2 (`common_schema.py`, `dfl_idsse.py`, `metrica.py`):**
+   - Verified across all `1,002,644` DFL ball frames in 7 matches: `Z` (`0.000–26.810`, `0` negative), `BallStatus` (`"1"`: `553,105`; `"0"`: `449,539` — active/inactive per Bassek et al., 2025), and `BallPossession` (`"1"`: `511,154`; `"2"`: `491,490` — home/away team per Bassek et al., 2025).
+   - Because neither local XML metadata nor Bassek et al. (2025) explicitly states a formal unit for `Z`, it is preserved verbatim as **`z_native`** (unit explicitly documented as unspecified, never assumed to be metres or used in Week 2 baselines) alongside `ball_status` and `ball_possession` in `TRACKING_FIELDS` (v1.2, 28 columns; `null` for non-ball entities and Metrica). Existing on-disk normalized files under `data/external/normalized/` remain untouched at v1.0 (`25` columns).
 
 5. **Roadmap alignment (`docs/RESEARCH_ROADMAP.md`):**
    - Aligned Weeks 0–6 to the agreed sequence (making Week 5 neural learning explicitly conditional on Week 4 training-free baseline gaps) and added the Fortuna Düsseldorf grouped team-held-out evaluation plan alongside LOMO and zero-shot Metrica.

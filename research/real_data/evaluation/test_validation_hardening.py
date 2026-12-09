@@ -53,7 +53,7 @@ def _valid_tracking_row(**overrides: str) -> list[str]:
         "is_observed": "true",
         "source_record_id": "P1:100",
         "coordinate_transform_id": "dfl_center_y_up_to_goalx_top_left_m",
-        "z_m": "",
+        "z_native": "",
         "ball_status": "",
         "ball_possession": "",
     }
@@ -116,13 +116,17 @@ def test_event_validator_valid_synchronization(tmp_path: Path):
     assert rep["max_abs_time_delta_s"] == pytest.approx(0.015)
 
 
-def test_event_validator_fails_on_missing_matched_frame(tmp_path: Path):
+def test_event_validator_fails_on_missing_matched_frame_without_inflating_coverage(tmp_path: Path):
     mdir = _setup_event_match(
         tmp_path,
         [_valid_event_row(frame_id="999", timestamp_s="0.0400")],
     )
     rep = validate_match_events(mdir)
     assert rep["passed"] is False
+    assert rep["frame_id_populated_events"] == 1
+    assert rep["frame_matched_events"] == 0
+    assert rep["tolerance_compliant_events"] == 0
+    assert rep["sync_coverage"] == pytest.approx(0.0)
     assert rep["missing_matched_frames"] == 1
     assert any("missing_matched_frames" in f for f in rep["hard_failures"])
 
@@ -134,6 +138,11 @@ def test_event_validator_fails_on_sync_tolerance_violation(tmp_path: Path):
     )
     rep = validate_match_events(mdir, max_sync_tolerance_s=0.04)
     assert rep["passed"] is False
+    assert rep["frame_id_populated_events"] == 1
+    assert rep["frame_matched_events"] == 1
+    assert rep["tolerance_compliant_events"] == 0
+    assert rep["sync_coverage"] == pytest.approx(1.0)
+    assert rep["tolerance_sync_coverage"] == pytest.approx(0.0)
     assert rep["sync_tolerance_violations"] == 1
     assert rep["max_abs_time_delta_s"] == pytest.approx(0.25)
 
@@ -193,7 +202,7 @@ def test_tracking_validator_catches_malformed_row_and_invalid_fields(tmp_path: P
         TRACKING_FIELDS,
         [_valid_tracking_row()[:-2]],
     )
-    r_w = validate_tracking_file(bad_width, require_v1_1=True)
+    r_w = validate_tracking_file(bad_width, require_latest_schema=True)
     assert r_w["passed"] is False and r_w["malformed_row_width"] == 1
 
     bad_obs = _write_csv(
@@ -201,7 +210,7 @@ def test_tracking_validator_catches_malformed_row_and_invalid_fields(tmp_path: P
         TRACKING_FIELDS,
         [_valid_tracking_row(is_observed="yes")],
     )
-    r_o = validate_tracking_file(bad_obs, require_v1_1=True)
+    r_o = validate_tracking_file(bad_obs, require_latest_schema=True)
     assert r_o["passed"] is False and r_o["invalid_is_observed"] == 1
 
     missing_req = _write_csv(
@@ -209,7 +218,7 @@ def test_tracking_validator_catches_malformed_row_and_invalid_fields(tmp_path: P
         TRACKING_FIELDS,
         [_valid_tracking_row(entity_id="")],
     )
-    r_req = validate_tracking_file(missing_req, require_v1_1=True)
+    r_req = validate_tracking_file(missing_req, require_latest_schema=True)
     assert r_req["passed"] is False and r_req["missing_required_fields"] == 1
 
     bad_kin = _write_csv(
@@ -217,7 +226,7 @@ def test_tracking_validator_catches_malformed_row_and_invalid_fields(tmp_path: P
         TRACKING_FIELDS,
         [_valid_tracking_row(speed_mps="nan", vx_mps="inf")],
     )
-    r_k = validate_tracking_file(bad_kin, require_v1_1=True)
+    r_k = validate_tracking_file(bad_kin, require_latest_schema=True)
     assert r_k["passed"] is False and r_k["non_finite_optional_kinematics"] == 2
 
     neg_spd = _write_csv(
@@ -225,7 +234,7 @@ def test_tracking_validator_catches_malformed_row_and_invalid_fields(tmp_path: P
         TRACKING_FIELDS,
         [_valid_tracking_row(speed_mps="-1.5")],
     )
-    r_ns = validate_tracking_file(neg_spd, require_v1_1=True)
+    r_ns = validate_tracking_file(neg_spd, require_latest_schema=True)
     assert r_ns["passed"] is False and r_ns["negative_speed_rows"] == 1
 
 
@@ -238,7 +247,7 @@ def test_tracking_validator_enforces_observed_position_consistency_and_oob_tiers
             _valid_tracking_row(frame_id="101", timestamp_s="0.04", is_observed="false", x_m="10.0", y_m="10.0"),
         ],
     )
-    r_inc = validate_tracking_file(inconsistent, require_v1_1=True)
+    r_inc = validate_tracking_file(inconsistent, require_latest_schema=True)
     assert r_inc["passed"] is False
     assert r_inc["observed_missing_or_nonfinite_pos"] == 1
     assert r_inc["unobserved_has_position"] == 1
@@ -249,7 +258,7 @@ def test_tracking_validator_enforces_observed_position_consistency_and_oob_tiers
         TRACKING_FIELDS,
         [_valid_tracking_row(x_m="110.2", speed_mps="18.5")],
     )
-    r_ro = validate_tracking_file(runoff, require_v1_1=True)
+    r_ro = validate_tracking_file(runoff, require_latest_schema=True)
     assert r_ro["passed"] is True
     assert r_ro["out_of_bounds_beyond_5m"] == 1
     assert r_ro["extreme_player_speed_gt_14mps"] == 1
@@ -261,7 +270,7 @@ def test_tracking_validator_enforces_observed_position_consistency_and_oob_tiers
         TRACKING_FIELDS,
         [_valid_tracking_row(x_m="250.0")],
     )
-    r_gr = validate_tracking_file(gross, require_v1_1=True)
+    r_gr = validate_tracking_file(gross, require_latest_schema=True)
     assert r_gr["passed"] is False and r_gr["hard_out_of_bounds_50m"] == 1
 
 
@@ -333,4 +342,44 @@ def test_metrica_fifa_epts_raises_on_slot_token_count_mismatch(tmp_path: Path):
     trk_txt.write_text("1:0.20,0.50:0.50,0.50\n", encoding="utf-8")
     game = MetricaGameFiles("Sample_Game_EPTS_Bad", "fifa_epts", gdir, metadata_xml=meta_xml, tracking_txt=trk_txt)
     with pytest.raises(ValueError, match="slot/token length mismatch"):
+        normalize_game(game, tmp_path / "out", compress=False)
+
+
+# ---- Part A5: Metrica native Time [s] clock consistency tests ----
+
+def test_metrica_standard_csv_clock_handles_frame_gaps_and_period_resets(tmp_path: Path):
+    gdir = tmp_path / "Sample_Game_ClockOK"
+    gdir.mkdir()
+    home = gdir / "Sample_Game_ClockOK_RawTrackingData_Home_Team.csv"
+    away = gdir / "Sample_Game_ClockOK_RawTrackingData_Away_Team.csv"
+    # Period 1 has a frame gap (frame 1 -> frame 6 = +0.20s); Period 2 resets elapsed clock cleanly
+    content = (
+        ",,,Home,,,\n,,,1,,,\nPeriod,Frame,Time [s],Player1,,Ball,\n"
+        "1,1,0.04,0.2,0.5,0.5,0.5\n"
+        "1,6,0.24,0.25,0.5,0.5,0.5\n"
+        "2,100,4.00,0.8,0.5,0.5,0.5\n"
+        "2,101,4.04,0.79,0.5,0.5,0.5\n"
+    )
+    home.write_text(content, encoding="utf-8")
+    away.write_text(content.replace("Home", "Away").replace("Player1", "Player15"), encoding="utf-8")
+    game = MetricaGameFiles("Sample_Game_ClockOK", "standard_csv", gdir, home_csv=home, away_csv=away)
+    rep = normalize_game(game, tmp_path / "out", compress=False)
+    assert rep["max_native_clock_residual_s"] == pytest.approx(0.0)
+
+
+def test_metrica_standard_csv_raises_on_inconsistent_native_clock(tmp_path: Path):
+    gdir = tmp_path / "Sample_Game_ClockBad"
+    gdir.mkdir()
+    home = gdir / "Sample_Game_ClockBad_RawTrackingData_Home_Team.csv"
+    away = gdir / "Sample_Game_ClockBad_RawTrackingData_Away_Team.csv"
+    # Frame 2 claims Time [s] = 0.50 instead of 0.08 -> inconsistent clock
+    content = (
+        ",,,Home,,,\n,,,1,,,\nPeriod,Frame,Time [s],Player1,,Ball,\n"
+        "1,1,0.04,0.2,0.5,0.5,0.5\n"
+        "1,2,0.50,0.25,0.5,0.5,0.5\n"
+    )
+    home.write_text(content, encoding="utf-8")
+    away.write_text(content.replace("Home", "Away").replace("Player1", "Player15"), encoding="utf-8")
+    game = MetricaGameFiles("Sample_Game_ClockBad", "standard_csv", gdir, home_csv=home, away_csv=away)
+    with pytest.raises(ValueError, match="Inconsistent Metrica Time"):
         normalize_game(game, tmp_path / "out", compress=False)

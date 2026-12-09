@@ -194,7 +194,13 @@ def inspect_game_metadata(game: MetricaGameFiles) -> dict[str, object]:
     raise ValueError(f"Unsupported Metrica format_kind: {game.format_kind}")
 
 
-def _normalize_standard_csv(game: MetricaGameFiles, out_dir: Path, *, compress: bool) -> dict[str, object]:
+def _normalize_standard_csv(
+    game: MetricaGameFiles,
+    out_dir: Path,
+    *,
+    compress: bool,
+    clock_tolerance_s: float = 1e-3,
+) -> dict[str, object]:
     assert game.home_csv is not None and game.away_csv is not None
     match_id = game.match_id
     pitch_l = DEFAULT_PITCH_LENGTH_M
@@ -207,9 +213,11 @@ def _normalize_standard_csv(game: MetricaGameFiles, out_dir: Path, *, compress: 
     writers: dict[int, StreamingCSVWriter] = {}
     tracking_paths: dict[int, str] = {}
     period_start_frame: dict[int, int] = {}
+    period_start_native_time: dict[int, float] = {}
     period_end_frame: dict[int, int] = {}
     period_frame_count: dict[int, int] = {}
     period_frame_set: dict[int, set[int]] = {}
+    max_clock_residual_s = 0.0
     distinct_entities_by_type: dict[str, set[str]] = {}
     distinct_teams: set[str] = set()
     ball_missing_frames = 0
@@ -251,10 +259,17 @@ def _normalize_standard_csv(game: MetricaGameFiles, out_dir: Path, *, compress: 
                     )
                 period = int(row_h[0])
                 frame_id = int(row_h[1])
+                native_time_h = _parse_float(row_h[2])
+                native_time_a = _parse_float(row_a[2])
                 if int(row_a[0]) != period or int(row_a[1]) != frame_id:
                     raise ValueError(
                         f"Home/Away alignment mismatch in {match_id}: "
                         f"home=({row_h[0]},{row_h[1]}) vs away=({row_a[0]},{row_a[1]})"
+                    )
+                if native_time_h is None or native_time_a is None or abs(native_time_h - native_time_a) > clock_tolerance_s:
+                    raise ValueError(
+                        f"Home/Away native Time [s] mismatch in {match_id} at period={period}, frame={frame_id}: "
+                        f"home={row_h[2]!r} vs away={row_a[2]!r}"
                     )
                 if period not in writers:
                     p_path = match_out / f"tracking_p{period}{ext}"
@@ -263,6 +278,7 @@ def _normalize_standard_csv(game: MetricaGameFiles, out_dir: Path, *, compress: 
                     w.__enter__()
                     writers[period] = w
                     period_start_frame[period] = frame_id
+                    period_start_native_time[period] = native_time_h
                     period_frame_count[period] = 0
                     period_frame_set[period] = set()
                     prev_state.clear()
@@ -272,6 +288,15 @@ def _normalize_standard_csv(game: MetricaGameFiles, out_dir: Path, *, compress: 
                 period_frame_count[period] += 1
                 period_frame_set[period].add(frame_id)
                 ts_s = (frame_id - period_start_frame[period]) / fps
+                native_elapsed = native_time_h - period_start_native_time[period]
+                clock_res = abs(native_elapsed - ts_s)
+                if clock_res > max_clock_residual_s:
+                    max_clock_residual_s = clock_res
+                if clock_res > clock_tolerance_s:
+                    raise ValueError(
+                        f"Inconsistent Metrica Time [s] clock in {match_id} at period={period}, frame={frame_id}: "
+                        f"native_elapsed={native_elapsed:.6f}s vs frame_derived={ts_s:.6f}s (residual={clock_res:.6f}s)"
+                    )
                 ts_str = f"{ts_s:.4f}"
 
                 # Emit observed players (home + away); NaN indicates bench/off-pitch substitution state
@@ -487,6 +512,7 @@ def _normalize_standard_csv(game: MetricaGameFiles, out_dir: Path, *, compress: 
         "format_kind": game.format_kind,
         "pitch_length_m": pitch_l,
         "pitch_width_m": pitch_w,
+        "max_native_clock_residual_s": round(max_clock_residual_s, 9),
         "coordinate_system": coordinate_system_info(),
         "total_tracking_rows": total_rows,
         "ball_observed_frames": ball_observed_frames,
@@ -958,6 +984,7 @@ def _normalize_fifa_epts(game: MetricaGameFiles, out_dir: Path, *, compress: boo
         "format_kind": game.format_kind,
         "pitch_length_m": pitch_l,
         "pitch_width_m": pitch_w,
+        "clock_source": "frame_count_and_metadata_fps",
         "coordinate_system": coordinate_system_info(),
         "total_tracking_rows": total_rows,
         "ball_observed_frames": ball_observed_frames,

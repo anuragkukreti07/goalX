@@ -41,7 +41,7 @@ def validate_tracking_file(
     warn_oob_margin_m: float = 5.0,
     hard_oob_margin_m: float = 50.0,
     warn_player_speed_mps: float = 14.0,
-    require_v1_1: bool = False,
+    require_latest_schema: bool = False,
 ) -> dict[str, object]:
     """Validate one normalized period tracking file via a single streaming pass."""
     p = Path(path)
@@ -53,8 +53,8 @@ def validate_tracking_file(
 
         if header_tuple == TRACKING_FIELDS:
             active_fields = TRACKING_FIELDS
-            schema_version = "v1.1_with_ball_attrs"
-        elif not require_v1_1 and header_tuple == BASE_TRACKING_FIELDS:
+            schema_version = "v1.2_with_native_ball_attrs"
+        elif not require_latest_schema and header_tuple == BASE_TRACKING_FIELDS:
             active_fields = BASE_TRACKING_FIELDS
             schema_version = "v1.0_base_25col"
         else:
@@ -69,7 +69,7 @@ def validate_tracking_file(
             }
 
         expected_width = len(active_fields)
-        has_ball_attrs = schema_version == "v1.1_with_ball_attrs"
+        has_ball_attrs = schema_version == "v1.2_with_native_ball_attrs"
         idx_map = {name: i for i, name in enumerate(active_fields)}
 
         i_ds = idx_map["dataset"]
@@ -95,7 +95,7 @@ def validate_tracking_file(
         i_obs = idx_map["is_observed"]
         i_src = idx_map["source_record_id"]
         i_ct = idx_map["coordinate_transform_id"]
-        i_zm = idx_map.get("z_m")
+        i_zn = idx_map.get("z_native")
 
         row_count = 0
         observed_count = 0
@@ -110,7 +110,7 @@ def validate_tracking_file(
         unobserved_has_position = 0
         non_finite_optional_kinematics = 0
         negative_speed_rows = 0
-        non_finite_z_m = 0
+        non_finite_z_native = 0
         hard_out_of_bounds_50m = 0
         non_monotonic_entity_frames = 0
         non_monotonic_entity_ts = 0
@@ -214,9 +214,9 @@ def validate_tracking_file(
                     if _parse_finite_float(row[col_i]) is None:
                         non_finite_optional_kinematics += 1
 
-            if has_ball_attrs and i_zm is not None and row[i_zm] != "":
-                if _parse_finite_float(row[i_zm]) is None:
-                    non_finite_z_m += 1
+            if has_ball_attrs and i_zn is not None and row[i_zn] != "":
+                if _parse_finite_float(row[i_zn]) is None:
+                    non_finite_z_native += 1
 
             obs_val = row[i_obs]
             if obs_val == "true":
@@ -271,8 +271,8 @@ def validate_tracking_file(
         hard_failures.append(f"non_finite_optional_kinematics:{non_finite_optional_kinematics}")
     if negative_speed_rows > 0:
         hard_failures.append(f"negative_speed_rows:{negative_speed_rows}")
-    if non_finite_z_m > 0:
-        hard_failures.append(f"non_finite_z_m:{non_finite_z_m}")
+    if non_finite_z_native > 0:
+        hard_failures.append(f"non_finite_z_native:{non_finite_z_native}")
     if hard_out_of_bounds_50m > 0:
         hard_failures.append(f"hard_out_of_bounds_50m:{hard_out_of_bounds_50m}")
     if non_monotonic_entity_frames > 0:
@@ -321,7 +321,7 @@ def validate_tracking_file(
         "unobserved_has_position": unobserved_has_position,
         "non_finite_optional_kinematics": non_finite_optional_kinematics,
         "negative_speed_rows": negative_speed_rows,
-        "non_finite_z_m": non_finite_z_m,
+        "non_finite_z_native": non_finite_z_native,
         "hard_out_of_bounds_50m": hard_out_of_bounds_50m,
         "out_of_bounds_beyond_5m": warn_out_of_bounds_5m,
         "out_of_bounds_by_entity": dict(oob_by_entity.most_common(10)),
@@ -341,7 +341,7 @@ def validate_normalized_root(
     normalized_root: str | Path,
     out_json: str | Path | None = None,
     *,
-    require_v1_1: bool = False,
+    require_latest_schema: bool = False,
 ) -> dict[str, object]:
     """Validate all normalized tracking files across datasets and check cross-match ID uniqueness."""
     root = Path(normalized_root)
@@ -350,7 +350,7 @@ def validate_normalized_root(
     entity_to_matches: dict[str, set[str]] = {}
 
     for f in files:
-        rep = validate_tracking_file(f, require_v1_1=require_v1_1)
+        rep = validate_tracking_file(f, require_latest_schema=require_latest_schema)
         match_key = f"{f.parents[1].name}/{f.parent.name}"
         for eid in rep.pop("entity_ids", []):
             entity_to_matches.setdefault(eid, set()).add(match_key)
@@ -381,9 +381,9 @@ def main() -> None:
     p = argparse.ArgumentParser(description="Validate normalized tracking files.")
     p.add_argument("--normalized-root", default="data/external/normalized")
     p.add_argument("--out", default="data/external/normalized/verification/tracking_validation.json")
-    p.add_argument("--require-v1-1", action="store_true")
+    p.add_argument("--require-latest-schema", action="store_true")
     a = p.parse_args()
-    summary = validate_normalized_root(a.normalized_root, a.out, require_v1_1=a.require_v1_1)
+    summary = validate_normalized_root(a.normalized_root, a.out, require_latest_schema=a.require_latest_schema)
     print(
         json.dumps(
             {
