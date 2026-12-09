@@ -11,7 +11,7 @@ Set-ExecutionPolicy -Scope Process Bypass
 .\scripts\setup_windows.ps1
 ```
 
-The script creates `.venv`, installs the verified packages from `requirements.txt`, installs goalX in editable mode, checks the PyTorch CUDA runtime, and attempts a per-user FFmpeg winget install if missing. It selects Python 3.12 when creating a new `.venv`, falling back to Python 3.13. This existing `.venv` was created before Python 3.12 installation completed and therefore uses Python 3.13.14.
+The script creates the requested environment, installs packages from `requirements.txt`, installs goalX in editable mode, checks the PyTorch CUDA runtime, and attempts a per-user FFmpeg winget install if missing. It selects Python 3.12 when creating a new environment, falling back to Python 3.13. To preserve an older `.venv` and build a separate Python 3.12 environment, run `scripts/setup_windows.ps1 -EnvironmentName .venv312`. The pipeline prefers `.venv312` when present and otherwise uses `.venv`.
 
 The setup script installs PyTorch from the official CUDA 12.8 wheel index before it installs the rest of `requirements.txt`; installing the requirements file by itself may select a CPU-only PyTorch build. The CUDA runtime is bundled with PyTorch; a separately installed CUDA toolkit is not required for inference. If GPU initialization fails, the detector selects CPU (`torch.cuda.is_available() == False`); inspect the reported PyTorch build and driver.
 

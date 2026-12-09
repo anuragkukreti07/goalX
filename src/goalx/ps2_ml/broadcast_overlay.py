@@ -240,7 +240,10 @@ class BroadcastOverlay:
 
     def _load(self) -> None:
         data      = np.load(str(self.homography_npz))
-        H         = data["H"].astype(np.float32)
+        matrix_key = "H" if "H" in data else "homography" if "homography" in data else None
+        if matrix_key is None:
+            raise ValueError(f"No homography matrix found in {self.homography_npz}; expected key 'H' or 'homography'.")
+        H         = data[matrix_key].astype(np.float32)
         self.H_inv = np.linalg.inv(H)   # pitch pixels → image pixels
 
         self.tracks    = pd.read_csv(self.tracks_csv)

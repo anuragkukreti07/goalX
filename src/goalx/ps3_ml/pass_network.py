@@ -342,10 +342,17 @@ class PassNetworkAnalyser:
 
         passes = extract_passes(events, tracks, ball, team_map)
         if passes.empty:
-            print("  ❌  No passes extracted. Check events.csv."); return
+            print("  ⚠  No passes extracted; writing an empty, schema-stable result.")
+            passes = pd.DataFrame(columns=[
+                "passer_id", "receiver_id", "passer_team", "receiver_team",
+                "frame_start", "frame_end", "passer_x", "passer_y",
+                "receiver_x", "receiver_y",
+            ])
 
         passes.to_csv(self.out_dir / "pass_network.csv", index=False)
         print(f"  ✔  Pass CSV → {self.out_dir}/pass_network.csv")
+        if passes.empty:
+            return
 
         all_metrics: list[pd.DataFrame] = []
 

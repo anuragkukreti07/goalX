@@ -1,5 +1,6 @@
 [CmdletBinding()]
 param(
+    [ValidateSet('.venv', '.venv312')][string]$EnvironmentName = '.venv',
     [switch]$SkipFFmpegInstall
 )
 
@@ -18,10 +19,11 @@ foreach ($Version in @('3.12', '3.13')) {
 }
 if (-not $Python) { throw 'Python 3.12 or 3.13 is required.' }
 
-if (-not (Test-Path '.venv\Scripts\python.exe')) {
-    Invoke-Expression "$Python -m venv .venv"
+if (-not (Test-Path (Join-Path $EnvironmentName 'Scripts\python.exe'))) {
+    & py "-$Version" -m venv $EnvironmentName
+    if ($LASTEXITCODE -ne 0) { throw "Failed to create $EnvironmentName with Python $Version." }
 }
-$VenvPython = Join-Path $ProjectRoot '.venv\Scripts\python.exe'
+$VenvPython = Join-Path $ProjectRoot (Join-Path $EnvironmentName 'Scripts\python.exe')
 & $VenvPython -m pip install --upgrade pip 'setuptools<82' wheel
 if ($LASTEXITCODE -ne 0) { throw 'Failed to upgrade pip build tools.' }
 
