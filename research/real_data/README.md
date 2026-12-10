@@ -108,6 +108,15 @@ See `docs/WEEK3_EVALUATION_PROTOCOL.md` for full specifications and audit findin
   KDE grid resolution, and seed stability audits.
 - `evaluation/test_week3_evaluation.py`: 9 deterministic regression, FDE-censoring, KDE-cache, denominator-validator, and spy-based train/test leakage tests.
 
+## Week 4: Context-Aware Off-Screen State Estimation (`B5`)
+
+See `docs/WEEK4_CONTEXT_AWARE_ESTIMATION.md` for the data/causality audit, formulation, negative controls, and failure-case analysis:
+
+- `visibility/visibility_sim.py` (`simulate_ball_observations`): camera-masked + independent Markov-dropout ball observation simulator (leaves player visibility and `B0–B4` bit-for-bit untouched).
+- `baselines/context.py`: strictly causal, non-oracle (`uses_oracle_visibility_category=False`), provider-role-free Bayesian Gaussian precision-fusion baselines (`B5_team_shape_context`, `B5_ball_delta_ablation`, `B5_team_ball_combined`) with bit-for-bit fallback to `B2`.
+- `configs/week4_context.json`, `evaluation/week4_benchmark.py`: 7-fold DFL LOMO, Fortuna grouped sensitivity, 3-match Metrica zero-shot, `NC_shuffled_team` / `NC_shuffled_ball` negative controls, contextual strata, and episode failure-case analysis.
+- `evaluation/test_week4_context.py`: 7 deterministic causality, invisible-ball, non-oracle, exact `B2`-fallback, team-shift, period-isolation, and split-protocol leakage spy tests.
+
 ## Other tools
 
 - `loaders/download_hf.py`: selected Hugging Face files with Hub size checks.

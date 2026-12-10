@@ -109,3 +109,58 @@ def simulate_visibility_labels(
                 obs_xy[t, i] = positions_xy[t, i]
 
     return categories, obs_xy
+
+
+def simulate_ball_observations(
+    ball_xy: np.ndarray,
+    ball_available: np.ndarray,
+    camera_states: list[CameraFrameState],
+    *,
+    dropout_cfg: DetectorDropoutConfig | None = None,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Classify (T,) ball states strictly under camera visibility + optional independent detector dropout.
+
+    CRITICAL CAUSALITY / NO-LEAKAGE INVARIANT:
+    - Whenever the ball lies outside `camera_states[t].unclipped_polygon_pitch`, is unavailable in
+      source tracking, or is dropped by the synthetic ball detector, `ball_obs_xy[t]` is set strictly
+      to `np.nan`. Hidden off-screen ball coordinates NEVER enter any estimator.
+    - Uses its own RNG stream (separate from player visibility) so `simulate_visibility_labels`
+      outputs for B0–B4 remain 100% bit-for-bit unchanged.
+    """
+    t_len = len(ball_xy)
+    if ball_xy.shape != (t_len, 2) or ball_available.shape != (t_len,) or len(camera_states) != t_len:
+        raise ValueError("Shape mismatch in simulate_ball_observations inputs")
+
+    categories = np.full(t_len, VIS_UNKNOWN, dtype=object)
+    obs_xy = np.full((t_len, 2), np.nan, dtype=np.float64)
+
+    cfg = dropout_cfg if dropout_cfg is not None else DetectorDropoutConfig(miss_rate=0.0)
+    rng = np.random.default_rng(cfg.seed)
+
+    p_miss = float(np.clip(cfg.miss_rate, 0.0, 0.99))
+    burst = max(1.0, float(cfg.mean_burst_steps))
+    p_recover = min(1.0, 1.0 / burst)
+    p_enter_miss = (p_miss / max(1.0 - p_miss, 1e-6)) * p_recover if p_miss > 0.0 else 0.0
+    p_enter_miss = min(1.0, p_enter_miss)
+
+    in_miss = False
+    for t in range(t_len):
+        avail = bool(ball_available[t]) and bool(np.all(np.isfinite(ball_xy[t])))
+        if not avail:
+            in_miss = False
+            categories[t] = VIS_UNKNOWN
+            continue
+        in_fov = bool(points_in_polygon(ball_xy[t], camera_states[t].unclipped_polygon_pitch))
+        u = float(rng.random())
+        next_miss = (u >= p_recover) if in_miss else (u < p_enter_miss)
+        in_miss = next_miss if in_fov else False
+
+        if not in_fov:
+            categories[t] = VIS_CAMERA_EXCLUDED
+        elif p_miss > 0.0 and in_miss:
+            categories[t] = VIS_IN_FOV_DETECTOR_MISS
+        else:
+            categories[t] = VIS_VISIBLE_DETECTED
+            obs_xy[t] = ball_xy[t]
+
+    return categories, obs_xy
