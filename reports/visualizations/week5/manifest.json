@@ -1,0 +1,289 @@
+{
+  "showcase_id": "goalx_week5_camera_aware_negative_evidence",
+  "title": "GoalX Week 5 \u2014 Camera-Aware Negative Evidence & Visibility-Consistent Filtering",
+  "generated_at_utc": "2026-12-10 18:16 UTC",
+  "source_commit_sha": "5a4038fec7949a5a4aa100587ad9cd92ffffbb2c",
+  "index_html": "index.html",
+  "readme": "README.md",
+  "zip_archive": "reports/visualizations/GoalX_Week5_Negative_Evidence.zip",
+  "counts": {
+    "png_figures": 6,
+    "svg_figures": 6,
+    "mp4_videos": 1,
+    "gif_previews": 1,
+    "total_artifact_entries": 15
+  },
+  "artifacts": [
+    {
+      "id": "w5_fig01_method_comparison_png",
+      "kind": "figure_png",
+      "output_filename": "images/01_method_comparison_offscreen_and_infov.png",
+      "description": "Soft probabilistic negative evidence with uncertain camera geometry cuts point FOV violations by ~70\u201377% and improves MDE, Energy Score, and exact NLL on both DFL and Metrica while preserving in-FOV detector-miss safety \u2014 unlike hard FOV masking, which explodes NLL on both categories.",
+      "source_files": [
+        "week5_benchmark_results.json"
+      ],
+      "dataset": "DFL/IDSSE (7 matches) & Metrica Sports (3 matches), separated",
+      "method": "B2, B5_all_history, B5_ema_60s, B2_neg_ev, B5_neg_ev, B5_ema60_neg_ev, exact_cam_oracle_diag, hard_fov_mask_diag, NC_shuffled_camera",
+      "camera_policy": "medium_broadcast (realistic_primary uncertain camera)",
+      "evaluation_split": "DFL 7-match LOMO + Metrica 3-match zero-shot",
+      "commit_sha": "5a4038fec7949a5a4aa100587ad9cd92ffffbb2c",
+      "shows_ground_truth": false,
+      "contains_synthetic_camera_or_dropout": true,
+      "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_week5_showcase.py"
+    },
+    {
+      "id": "w5_fig01_method_comparison_svg",
+      "kind": "figure_svg",
+      "output_filename": "images/01_method_comparison_offscreen_and_infov.svg",
+      "description": "Soft probabilistic negative evidence with uncertain camera geometry cuts point FOV violations by ~70\u201377% and improves MDE, Energy Score, and exact NLL on both DFL and Metrica while preserving in-FOV detector-miss safety \u2014 unlike hard FOV masking, which explodes NLL on both categories.",
+      "source_files": [
+        "week5_benchmark_results.json"
+      ],
+      "dataset": "DFL/IDSSE (7 matches) & Metrica Sports (3 matches), separated",
+      "method": "B2, B5_all_history, B5_ema_60s, B2_neg_ev, B5_neg_ev, B5_ema60_neg_ev, exact_cam_oracle_diag, hard_fov_mask_diag, NC_shuffled_camera",
+      "camera_policy": "medium_broadcast (realistic_primary uncertain camera)",
+      "evaluation_split": "DFL 7-match LOMO + Metrica 3-match zero-shot",
+      "commit_sha": "5a4038fec7949a5a4aa100587ad9cd92ffffbb2c",
+      "shows_ground_truth": false,
+      "contains_synthetic_camera_or_dropout": true,
+      "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_week5_showcase.py"
+    },
+    {
+      "id": "w5_fig02_per_match_png",
+      "kind": "figure_png",
+      "output_filename": "images/02_per_match_improvement_and_fov.png",
+      "description": "Paired dumbbell comparisons across all 10 held-out matches showing how adding uncertain-camera probabilistic negative evidence to B5 simultaneously reduces MDE, Energy Score, and point FOV violations.",
+      "source_files": [
+        "week5_benchmark_results.json"
+      ],
+      "dataset": "DFL/IDSSE (7 matches) & Metrica Sports (3 matches)",
+      "method": "B5_all_history vs B5_neg_ev (realistic_primary uncertain camera)",
+      "camera_policy": "medium_broadcast",
+      "evaluation_split": "DFL 7-match LOMO + Metrica 3-match zero-shot",
+      "commit_sha": "5a4038fec7949a5a4aa100587ad9cd92ffffbb2c",
+      "shows_ground_truth": false,
+      "contains_synthetic_camera_or_dropout": true,
+      "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_week5_showcase.py"
+    },
+    {
+      "id": "w5_fig02_per_match_svg",
+      "kind": "figure_svg",
+      "output_filename": "images/02_per_match_improvement_and_fov.svg",
+      "description": "Paired dumbbell comparisons across all 10 held-out matches showing how adding uncertain-camera probabilistic negative evidence to B5 simultaneously reduces MDE, Energy Score, and point FOV violations.",
+      "source_files": [
+        "week5_benchmark_results.json"
+      ],
+      "dataset": "DFL/IDSSE (7 matches) & Metrica Sports (3 matches)",
+      "method": "B5_all_history vs B5_neg_ev (realistic_primary uncertain camera)",
+      "camera_policy": "medium_broadcast",
+      "evaluation_split": "DFL 7-match LOMO + Metrica 3-match zero-shot",
+      "commit_sha": "5a4038fec7949a5a4aa100587ad9cd92ffffbb2c",
+      "shows_ground_truth": false,
+      "contains_synthetic_camera_or_dropout": true,
+      "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_week5_showcase.py"
+    },
+    {
+      "id": "w5_fig03_posterior_update_png",
+      "kind": "figure_png",
+      "output_filename": "images/03_negative_evidence_posterior_update.png",
+      "description": "Visual anatomy of the Week 5 update on a real off-screen FOV violation: multiplying the Gaussian prior by the smooth uncertain-camera non-detection likelihood carves probability mass out of the estimated frustum while retaining positive support inside V_t.",
+      "source_files": [
+        "week5_benchmark_results.json",
+        "cache_5hz/DFL-MAT-J03WMX P2"
+      ],
+      "dataset": "DFL-MAT-J03WMX Period 2 (DFL-OBJ-0002F5, t=232.8 s)",
+      "method": "B5_all_history prior -> B5_neg_ev (p_det=0.92, realistic_primary camera)",
+      "camera_policy": "medium_broadcast",
+      "evaluation_split": "DFL-MAT-J03WMX diagnostic snapshot",
+      "commit_sha": "5a4038fec7949a5a4aa100587ad9cd92ffffbb2c",
+      "shows_ground_truth": true,
+      "contains_synthetic_camera_or_dropout": true,
+      "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_week5_showcase.py"
+    },
+    {
+      "id": "w5_fig03_posterior_update_svg",
+      "kind": "figure_svg",
+      "output_filename": "images/03_negative_evidence_posterior_update.svg",
+      "description": "Visual anatomy of the Week 5 update on a real off-screen FOV violation: multiplying the Gaussian prior by the smooth uncertain-camera non-detection likelihood carves probability mass out of the estimated frustum while retaining positive support inside V_t.",
+      "source_files": [
+        "week5_benchmark_results.json",
+        "cache_5hz/DFL-MAT-J03WMX P2"
+      ],
+      "dataset": "DFL-MAT-J03WMX Period 2 (DFL-OBJ-0002F5, t=232.8 s)",
+      "method": "B5_all_history prior -> B5_neg_ev (p_det=0.92, realistic_primary camera)",
+      "camera_policy": "medium_broadcast",
+      "evaluation_split": "DFL-MAT-J03WMX diagnostic snapshot",
+      "commit_sha": "5a4038fec7949a5a4aa100587ad9cd92ffffbb2c",
+      "shows_ground_truth": true,
+      "contains_synthetic_camera_or_dropout": true,
+      "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_week5_showcase.py"
+    },
+    {
+      "id": "w5_fig04_horizon_calibration_png",
+      "kind": "figure_png",
+      "output_filename": "images/04_horizon_and_calibration_week5.png",
+      "description": "B5_neg_ev maintains calibrated 90% HDR coverage across all age bands (including 5\u201310 s) while slashing 8.0 s FOV violations sharply; hard FOV masking collapses 5\u201310 s HDR coverage below nominal.",
+      "source_files": [
+        "week5_benchmark_results.json"
+      ],
+      "dataset": "DFL/IDSSE (7-match LOMO)",
+      "method": "B2, B5_all_history, B5_neg_ev, B5_hard_fov_mask_diag",
+      "camera_policy": "medium_broadcast",
+      "evaluation_split": "DFL 7-match LOMO",
+      "commit_sha": "5a4038fec7949a5a4aa100587ad9cd92ffffbb2c",
+      "shows_ground_truth": false,
+      "contains_synthetic_camera_or_dropout": true,
+      "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_week5_showcase.py"
+    },
+    {
+      "id": "w5_fig04_horizon_calibration_svg",
+      "kind": "figure_svg",
+      "output_filename": "images/04_horizon_and_calibration_week5.svg",
+      "description": "B5_neg_ev maintains calibrated 90% HDR coverage across all age bands (including 5\u201310 s) while slashing 8.0 s FOV violations sharply; hard FOV masking collapses 5\u201310 s HDR coverage below nominal.",
+      "source_files": [
+        "week5_benchmark_results.json"
+      ],
+      "dataset": "DFL/IDSSE (7-match LOMO)",
+      "method": "B2, B5_all_history, B5_neg_ev, B5_hard_fov_mask_diag",
+      "camera_policy": "medium_broadcast",
+      "evaluation_split": "DFL 7-match LOMO",
+      "commit_sha": "5a4038fec7949a5a4aa100587ad9cd92ffffbb2c",
+      "shows_ground_truth": false,
+      "contains_synthetic_camera_or_dropout": true,
+      "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_week5_showcase.py"
+    },
+    {
+      "id": "w5_fig05_ablations_png",
+      "kind": "figure_png",
+      "output_filename": "images/05_ablations_pdet_camera_noise_dropout.png",
+      "description": "Four-panel sensitivity audit: probabilistic negative evidence behaves smoothly across p_det, retains gains under severe 3 m / 3\u00b0 homography noise ONLY when boundary uncertainty is modeled (overconfident sigma hurts NLL), stays robust up to 25% detector dropout, and improves all 4 camera policies.",
+      "source_files": [
+        "week5_benchmark_results.json"
+      ],
+      "dataset": "DFL-MAT-J03WMX (Periods 1 & 2)",
+      "method": "B5_neg_ev ablations vs B5_prior & B5_hard_mask_diag",
+      "camera_policy": "All 4 policies + 5 camera calibration noise presets",
+      "evaluation_split": "DFL-MAT-J03WMX ablation suite",
+      "commit_sha": "5a4038fec7949a5a4aa100587ad9cd92ffffbb2c",
+      "shows_ground_truth": false,
+      "contains_synthetic_camera_or_dropout": true,
+      "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_week5_showcase.py"
+    },
+    {
+      "id": "w5_fig05_ablations_svg",
+      "kind": "figure_svg",
+      "output_filename": "images/05_ablations_pdet_camera_noise_dropout.svg",
+      "description": "Four-panel sensitivity audit: probabilistic negative evidence behaves smoothly across p_det, retains gains under severe 3 m / 3\u00b0 homography noise ONLY when boundary uncertainty is modeled (overconfident sigma hurts NLL), stays robust up to 25% detector dropout, and improves all 4 camera policies.",
+      "source_files": [
+        "week5_benchmark_results.json"
+      ],
+      "dataset": "DFL-MAT-J03WMX (Periods 1 & 2)",
+      "method": "B5_neg_ev ablations vs B5_prior & B5_hard_mask_diag",
+      "camera_policy": "All 4 policies + 5 camera calibration noise presets",
+      "evaluation_split": "DFL-MAT-J03WMX ablation suite",
+      "commit_sha": "5a4038fec7949a5a4aa100587ad9cd92ffffbb2c",
+      "shows_ground_truth": false,
+      "contains_synthetic_camera_or_dropout": true,
+      "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_week5_showcase.py"
+    },
+    {
+      "id": "w5_fig06_failure_cases_png",
+      "kind": "figure_png",
+      "output_filename": "images/06_failure_cases_week5_pitch.png",
+      "description": "Three failure regimes: a near-boundary in-FOV detector miss (showing why soft p_det < 1 degrades gently while hard masking jumps far outside V_t), an unobservable solo breakaway (0002F5), and stationary goalkeeper drag (0002DR).",
+      "source_files": [
+        "week5_benchmark_results.json",
+        "cache_5hz/DFL-MAT-J03WMX P2"
+      ],
+      "dataset": "DFL-MAT-J03WMX Period 2",
+      "method": "B5_all_history vs B5_neg_ev (soft) vs B5_hard_fov_mask_diag",
+      "camera_policy": "medium_broadcast",
+      "evaluation_split": "DFL-MAT-J03WMX failure audit",
+      "commit_sha": "5a4038fec7949a5a4aa100587ad9cd92ffffbb2c",
+      "shows_ground_truth": true,
+      "contains_synthetic_camera_or_dropout": true,
+      "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_week5_showcase.py"
+    },
+    {
+      "id": "w5_fig06_failure_cases_svg",
+      "kind": "figure_svg",
+      "output_filename": "images/06_failure_cases_week5_pitch.svg",
+      "description": "Three failure regimes: a near-boundary in-FOV detector miss (showing why soft p_det < 1 degrades gently while hard masking jumps far outside V_t), an unobservable solo breakaway (0002F5), and stationary goalkeeper drag (0002DR).",
+      "source_files": [
+        "week5_benchmark_results.json",
+        "cache_5hz/DFL-MAT-J03WMX P2"
+      ],
+      "dataset": "DFL-MAT-J03WMX Period 2",
+      "method": "B5_all_history vs B5_neg_ev (soft) vs B5_hard_fov_mask_diag",
+      "camera_policy": "medium_broadcast",
+      "evaluation_split": "DFL-MAT-J03WMX failure audit",
+      "commit_sha": "5a4038fec7949a5a4aa100587ad9cd92ffffbb2c",
+      "shows_ground_truth": true,
+      "contains_synthetic_camera_or_dropout": true,
+      "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_week5_showcase.py"
+    },
+    {
+      "id": "w5_anim01_neg_ev_pitch_mp4",
+      "kind": "animation_mp4",
+      "output_filename": "videos/01_negative_evidence_pitch_filtering.mp4",
+      "description": "Tracking-based simulated-camera replay on DFL-MAT-J03WMX Period 2 (DFL-OBJ-0027KL): as B5's prior mean leaks inside the camera frustum while the player is off-screen, probabilistic negative evidence smoothly reweights nodes outside the noisy estimated frustum (blue dashed), reducing FOV mass and positional error without hard clipping. Gold star = evaluation-only GT.",
+      "source_files": [
+        "week5_benchmark_results.json",
+        "cache_5hz/DFL-MAT-J03WMX P2"
+      ],
+      "dataset": "DFL-MAT-J03WMX Period 2 (2974.4\u20132989.6 s, target DFL-OBJ-0027KL)",
+      "method": "B5_all_history prior vs B5_neg_ev (p_det=0.92, realistic_primary uncertain camera)",
+      "camera_policy": "medium_broadcast",
+      "evaluation_split": "DFL-MAT-J03WMX held-out episode",
+      "commit_sha": "5a4038fec7949a5a4aa100587ad9cd92ffffbb2c",
+      "shows_ground_truth": true,
+      "contains_synthetic_camera_or_dropout": true,
+      "duration_s": 15.4,
+      "resolution": "1280x720",
+      "fps": 5,
+      "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_week5_showcase.py"
+    },
+    {
+      "id": "w5_anim01_neg_ev_pitch_gif",
+      "kind": "animation_gif",
+      "output_filename": "videos/01_negative_evidence_pitch_filtering.gif",
+      "description": "Tracking-based simulated-camera replay on DFL-MAT-J03WMX Period 2 (DFL-OBJ-0027KL): as B5's prior mean leaks inside the camera frustum while the player is off-screen, probabilistic negative evidence smoothly reweights nodes outside the noisy estimated frustum (blue dashed), reducing FOV mass and positional error without hard clipping. Gold star = evaluation-only GT.",
+      "source_files": [
+        "week5_benchmark_results.json",
+        "cache_5hz/DFL-MAT-J03WMX P2"
+      ],
+      "dataset": "DFL-MAT-J03WMX Period 2 (2974.4\u20132989.6 s, target DFL-OBJ-0027KL)",
+      "method": "B5_all_history prior vs B5_neg_ev (p_det=0.92, realistic_primary uncertain camera)",
+      "camera_policy": "medium_broadcast",
+      "evaluation_split": "DFL-MAT-J03WMX held-out episode",
+      "commit_sha": "5a4038fec7949a5a4aa100587ad9cd92ffffbb2c",
+      "shows_ground_truth": true,
+      "contains_synthetic_camera_or_dropout": true,
+      "duration_s": 15.4,
+      "resolution": "1280x720",
+      "fps": 5,
+      "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_week5_showcase.py"
+    },
+    {
+      "id": "w5_anim01_neg_ev_pitch_poster",
+      "kind": "animation_poster",
+      "output_filename": "videos/01_negative_evidence_pitch_filtering_poster.png",
+      "description": "Tracking-based simulated-camera replay on DFL-MAT-J03WMX Period 2 (DFL-OBJ-0027KL): as B5's prior mean leaks inside the camera frustum while the player is off-screen, probabilistic negative evidence smoothly reweights nodes outside the noisy estimated frustum (blue dashed), reducing FOV mass and positional error without hard clipping. Gold star = evaluation-only GT.",
+      "source_files": [
+        "week5_benchmark_results.json",
+        "cache_5hz/DFL-MAT-J03WMX P2"
+      ],
+      "dataset": "DFL-MAT-J03WMX Period 2 (2974.4\u20132989.6 s, target DFL-OBJ-0027KL)",
+      "method": "B5_all_history prior vs B5_neg_ev (p_det=0.92, realistic_primary uncertain camera)",
+      "camera_policy": "medium_broadcast",
+      "evaluation_split": "DFL-MAT-J03WMX held-out episode",
+      "commit_sha": "5a4038fec7949a5a4aa100587ad9cd92ffffbb2c",
+      "shows_ground_truth": true,
+      "contains_synthetic_camera_or_dropout": true,
+      "duration_s": 15.4,
+      "resolution": "1280x720",
+      "fps": 5,
+      "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_week5_showcase.py"
+    }
+  ]
+}

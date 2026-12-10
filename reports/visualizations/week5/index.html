@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>GoalX Week 5 — Camera-Aware Negative Evidence &amp; Visibility-Consistent Filtering</title>
+<style>
+  :root {
+    --bg: #f8fafc;
+    --surface: #ffffff;
+    --ink: #0f172a;
+    --muted: #475569;
+    --border: #e2e8f0;
+    --accent: #059669;
+    --accent-2: #ea580c;
+    --navy: #0f172a;
+    --warn-bg: #fffbeb;
+    --warn-border: #f59e0b;
+    --warn-ink: #78350f;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    background: var(--bg);
+    color: var(--ink);
+    line-height: 1.55;
+  }
+  header.hero {
+    background: linear-gradient(135deg, #0f172a 0%, #1e293b 65%, #134e4a 100%);
+    color: #f8fafc;
+    padding: 2.6rem 1.5rem 2.2rem;
+    border-bottom: 4px solid var(--accent);
+  }
+  .container { max-width: 1360px; margin: 0 auto; padding: 0 1.25rem; }
+  .hero h1 { margin: 0 0 0.4rem; font-size: 2.05rem; letter-spacing: -0.02em; }
+  .hero .subtitle { color: #cbd5e1; font-size: 1.05rem; max-width: 960px; margin: 0 0 1rem; }
+  .meta-row { display: flex; flex-wrap: wrap; gap: 0.75rem; font-size: 0.84rem; color: #94a3b8; }
+  .meta-row code { background: rgba(255,255,255,0.1); color: #e2e8f0; padding: 0.12rem 0.45rem; border-radius: 4px; }
+  nav.toc {
+    position: sticky; top: 0; z-index: 30;
+    background: rgba(255,255,255,0.96);
+    border-bottom: 1px solid var(--border);
+    backdrop-filter: blur(6px);
+  }
+  nav.toc .inner {
+    max-width: 1360px; margin: 0 auto; padding: 0.65rem 1.25rem;
+    display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: center;
+  }
+  nav.toc a {
+    text-decoration: none; color: #334155; font-size: 0.88rem; font-weight: 600;
+    padding: 0.25rem 0.55rem; border-radius: 6px;
+  }
+  nav.toc a:hover { background: #ecfdf5; color: #047857; }
+  .caveat {
+    margin: 1.4rem 0; padding: 1rem 1.2rem;
+    background: var(--warn-bg); border-left: 4px solid var(--warn-border);
+    border-radius: 6px; color: var(--warn-ink); font-size: 0.93rem;
+  }
+  .kpi-grid {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 1rem; margin: 1.4rem 0 1.8rem;
+  }
+  .kpi-card {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+    padding: 1rem 1.15rem; box-shadow: 0 1px 3px rgba(15,23,42,0.05);
+  }
+  .kpi-label { font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); font-weight: 700; }
+  .kpi-value { font-size: 1.5rem; font-weight: 800; color: var(--navy); margin: 0.2rem 0; }
+  .kpi-sub { font-size: 0.83rem; color: var(--muted); }
+  .overview-box {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+    padding: 1.25rem 1.5rem; margin-bottom: 2rem;
+  }
+  .overview-box h2 { margin-top: 0; font-size: 1.25rem; }
+  .overview-box ul { margin: 0.4rem 0 0; padding-left: 1.25rem; }
+  .overview-box li { margin-bottom: 0.45rem; }
+  .section { margin: 2.4rem 0; scroll-margin-top: 3.6rem; }
+  .section-head { margin-bottom: 1rem; border-bottom: 2px solid var(--border); padding-bottom: 0.45rem; }
+  .section-head h2 { margin: 0 0 0.25rem; font-size: 1.4rem; color: var(--navy); }
+  .section-head p { margin: 0; color: var(--muted); font-size: 0.95rem; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(560px, 1fr)); gap: 1.35rem; }
+  .grid-single { grid-template-columns: 1fr; }
+  .card {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+    padding: 1.1rem 1.2rem; box-shadow: 0 2px 6px rgba(15,23,42,0.05);
+    display: flex; flex-direction: column; gap: 0.75rem;
+  }
+  .card-wide { grid-column: 1 / -1; }
+  .card-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+  .card-header h3 { margin: 0; font-size: 1.08rem; color: var(--navy); }
+  .badges { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+  .badge {
+    font-size: 0.72rem; font-weight: 700; padding: 0.16rem 0.5rem; border-radius: 999px;
+    letter-spacing: 0.02em; text-transform: uppercase;
+  }
+  .badge-bench { background: #dcfce7; color: #166534; }
+  .badge-audit { background: #dbeafe; color: #1e40af; }
+  .badge-sim { background: #fef3c7; color: #92400e; }
+  .badge-gt { background: #fee2e2; color: #991b1b; }
+  .media-wrap {
+    background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .media-wrap img { width: 100%; height: auto; display: block; }
+  .video-wrap { background: #0f172a; }
+  .video-wrap video { width: 100%; max-height: 640px; display: block; }
+  .asset-links { display: flex; flex-wrap: wrap; gap: 0.85rem; font-size: 0.85rem; }
+  .asset-links a { color: #047857; font-weight: 600; text-decoration: none; }
+  .asset-links a:hover { text-decoration: underline; }
+  .gif-preview { font-size: 0.85rem; color: var(--muted); }
+  .gif-preview summary { cursor: pointer; font-weight: 600; color: #334155; }
+  .gif-preview img { width: 100%; max-width: 720px; margin-top: 0.6rem; border-radius: 6px; border: 1px solid var(--border); }
+  .caption { margin: 0; font-size: 0.92rem; color: #1e293b; }
+  .provenance {
+    font-size: 0.8rem; color: var(--muted); background: #f8fafc;
+    border: 1px solid #e2e8f0; border-radius: 6px; padding: 0.55rem 0.75rem;
+  }
+  pre.code-block {
+    background: #0f172a; color: #e2e8f0; padding: 1rem 1.2rem; border-radius: 8px;
+    overflow-x: auto; font-size: 0.84rem; line-height: 1.5;
+  }
+  footer {
+    margin-top: 3rem; padding: 1.6rem 1.25rem; background: #0f172a; color: #94a3b8; font-size: 0.85rem;
+  }
+  @media (max-width: 680px) {
+    .grid { grid-template-columns: 1fr; }
+    .hero h1 { font-size: 1.55rem; }
+  }
+</style>
+</head>
+<body>
+<header class="hero">
+  <div class="container">
+    <h1>GoalX Week 5 — Camera-Aware Negative Evidence &amp; Visibility-Consistent Filtering</h1>
+    <p class="subtitle">Testing whether uncertain-camera probabilistic non-detection likelihoods improve camera consistency without sacrificing positional accuracy, calibration, or in-FOV detector-miss safety.</p>
+    <div class="meta-row">
+      <span>Branch: <code>feat/offscreen-research</code></span>
+      <span>Source Commit: <code>5a4038fec7949a5a4aa100587ad9cd92ffffbb2c</code></span>
+      <span>Generated: <code>2026-12-10 18:16 UTC</code></span>
+      <span>Offline Self-Contained Gallery (Zero CDN)</span>
+    </div>
+  </div>
+</header>
+
+<nav class="toc">
+  <div class="inner">
+    <a href="#mechanism-and-video">Mechanism &amp; Replay</a>
+<a href="#benchmark-results">Benchmark Results</a>
+<a href="#ablations-and-failures">Ablations &amp; Failures</a>
+    <a href="#reproducibility">Reports &amp; Reproducibility</a>
+  </div>
+</nav>
+
+<main class="container">
+  <div class="caveat"><strong>Scientific &amp; Simulation Notice:</strong> All camera frustums, AR(1) homography perturbations, and Markov detector dropouts are synthetic simulations over real DFL/IDSSE (7 matches) and Metrica (3 matches) tracking data — NOT real broadcast video. Exact-camera and hard-FOV-mask variants are explicitly labeled diagnostics, never deployable results.</div>
+
+  <div class="kpi-grid"><div class="kpi-card">
+          <div class="kpi-label">DFL LOMO Point FOV Viol</div>
+          <div class="kpi-value">7.7% → 1.4%</div>
+          <div class="kpi-sub">Mass in true V_t: 15.7% → 7.5% (uncertain camera)</div>
+        </div>
+<div class="kpi-card">
+          <div class="kpi-label">DFL LOMO Off-Screen Quality</div>
+          <div class="kpi-value">MDE 4.17 → 3.86 m</div>
+          <div class="kpi-sub">ES 3.13 → 2.93 m | NLL 5.00 → 4.88</div>
+        </div>
+<div class="kpi-card">
+          <div class="kpi-label">Metrica Zero-Shot (0 Tuning)</div>
+          <div class="kpi-value">MDE 3.66 → 3.38 m</div>
+          <div class="kpi-sub">PtFOV 7.7% → 1.2% | ES 2.78 → 2.61 m</div>
+        </div>
+<div class="kpi-card">
+          <div class="kpi-label">In-FOV Detector Miss Safety</div>
+          <div class="kpi-value">NLL 1.52 → 1.54</div>
+          <div class="kpi-sub">Soft NegEv stays safe vs. Hard Mask explosion (2.46 nats!)</div>
+        </div></div>
+
+  <div class="overview-box">
+    <h2>Research Narrative Through Week 4.1</h2>
+    <ul><li><strong>Sanitized Uncertain Camera Input:</strong> Estimators receive ONLY <code>EstimatedCameraObservation</code> perturbed by a causal AR(1) homography noise model (<code>1.5 m</code> aim, <code>1.5°</code> HFOV, <code>0.5°</code> roll, <code>τ = 2 s</code>), strictly stripping simulator ball inputs and true camera polygons.</li>
+<li><strong>Soft Probabilistic Likelihood:</strong> <code>P(D_t=0 | x) = 1 − q_t(x)·p_det</code> with projective boundary uncertainty <code>σ_uv = 0.09</code> and deterministic 9×9 Gauss-Hermite quadrature — strictly positive everywhere on <code>R²</code> so players are never deleted or hard-clipped.</li>
+<li><strong>Dual-Objective Evaluation:</strong> Jointly evaluates <code>camera_excluded_offscreen</code> AND <code>in_fov_detector_miss</code>, proving soft negative evidence beats both the prior and hard FOV masking (which catastrophically damages NLL and in-FOV detector misses).</li>
+<li><strong>Persistent-ID Assumption Remains Explicit:</strong> Interpreting <code>D_t=0</code> for a specific player still assumes persistent track IDs and synthetic detector dropout rather than real broadcast re-identification and visual occlusion.</li></ul>
+  </div>
+
+  <section id="mechanism-and-video" class="section">
+              <div class="section-head">
+                <h2>1. How Camera-Aware Probabilistic Negative Evidence Works</h2>
+                <p>Visualizing the uncertain-camera non-detection likelihood P(D_t=0 | x) = 1 − q_t(x)·p_det on real DFL-MAT-J03WMX sequences.</p>
+              </div>
+              <div class="grid grid-single">
+                <article class="card card-wide">
+                  <div class="card-header">
+                    <h3>How Probabilistic Negative Evidence Reshapes the 2D Predictive Distribution</h3>
+                    <div class="badges"><span class="badge badge-sim">Uncertain Est. Camera</span> <span class="badge badge-gt">Eval-Only GT</span></div>
+                  </div>
+                  
+                <div class="media-wrap">
+                  <a href="images/03_negative_evidence_posterior_update.png" target="_blank" title="Open full-resolution PNG">
+                    <img src="images/03_negative_evidence_posterior_update.png" alt="How Probabilistic Negative Evidence Reshapes the 2D Predictive Distribution" loading="lazy" />
+                  </a>
+                </div>
+                <div class="asset-links">
+                  <a href="images/03_negative_evidence_posterior_update.png" target="_blank">Open PNG</a>
+                  <a href="images/03_negative_evidence_posterior_update.svg" target="_blank">Open SVG (Vector)</a>
+                </div>
+                  <p class="caption">Visual anatomy of the Week 5 update on a real off-screen FOV violation: multiplying the Gaussian prior by the smooth uncertain-camera non-detection likelihood carves probability mass out of the estimated frustum while retaining positive support inside V_t.</p>
+                  <div class="provenance"><strong>Provenance:</strong> Sources: week5_benchmark_results.json, cache_5hz/DFL-MAT-J03WMX P2 | Split: DFL-MAT-J03WMX diagnostic snapshot | Policy: medium_broadcast | GT shown: Yes (eval-only)</div>
+                </article><article class="card card-wide">
+                  <div class="card-header">
+                    <h3>Animation: Uncertain-Camera Probabilistic Negative-Evidence Filtering (DFL-OBJ-0027KL)</h3>
+                    <div class="badges"><span class="badge badge-sim">Simulated Camera Replay</span> <span class="badge badge-gt">Eval-Only GT</span></div>
+                  </div>
+                  
+                <div class="media-wrap video-wrap">
+                  <video controls preload="metadata" playsinline poster="videos/01_negative_evidence_pitch_filtering_poster.png">
+                    <source src="videos/01_negative_evidence_pitch_filtering.mp4" type="video/mp4" />
+                    Your browser does not support HTML5 MP4 video. Open the GIF preview below.
+                  </video>
+                </div>
+                <div class="asset-links">
+                  <a href="videos/01_negative_evidence_pitch_filtering.mp4" target="_blank">Open MP4 (15.4 s, 1280×720, 5 fps (1.0× real-time))</a>
+                  <a href="videos/01_negative_evidence_pitch_filtering.gif" target="_blank">Open GIF Preview</a>
+                </div>
+                
+                    <details class="gif-preview">
+                      <summary>Show lightweight GIF preview (fallback if video codec is unavailable)</summary>
+                      <img src="videos/01_negative_evidence_pitch_filtering.gif" alt="Animation: Uncertain-Camera Probabilistic Negative-Evidence Filtering (DFL-OBJ-0027KL) GIF preview" loading="lazy" />
+                    </details>
+                  <p class="caption">Tracking-based simulated-camera replay on DFL-MAT-J03WMX Period 2 (DFL-OBJ-0027KL): as B5&#x27;s prior mean leaks inside the camera frustum while the player is off-screen, probabilistic negative evidence smoothly reweights nodes outside the noisy estimated frustum (blue dashed), reducing FOV mass and positional error without hard clipping. Gold star = evaluation-only GT.</p>
+                  <div class="provenance"><strong>Provenance:</strong> Sequence: DFL-MAT-J03WMX Period 2 (2974.4–2989.6 s, target DFL-OBJ-0027KL) | Method: B5_all_history prior vs B5_neg_ev (p_det=0.92, realistic_primary uncertain camera) | Policy: medium_broadcast</div>
+                </article>
+              </div>
+            </section><section id="benchmark-results" class="section">
+              <div class="section-head">
+                <h2>2. DFL LOMO &amp; Metrica Zero-Shot Benchmark Results</h2>
+                <p>Simultaneous evaluation of off-screen positional quality, camera consistency, and in-FOV detector-miss safety.</p>
+              </div>
+              <div class="grid ">
+                <article class="card card-wide">
+                  <div class="card-header">
+                    <h3>Week 5 Method Comparison: Off-Screen Accuracy, Camera Consistency &amp; In-FOV Miss Safety</h3>
+                    <div class="badges"><span class="badge badge-bench">DFL LOMO + Metrica ZS</span> <span class="badge badge-audit">Hard Mask &amp; ShufCam Controls</span></div>
+                  </div>
+                  
+                <div class="media-wrap">
+                  <a href="images/01_method_comparison_offscreen_and_infov.png" target="_blank" title="Open full-resolution PNG">
+                    <img src="images/01_method_comparison_offscreen_and_infov.png" alt="Week 5 Method Comparison: Off-Screen Accuracy, Camera Consistency &amp; In-FOV Miss Safety" loading="lazy" />
+                  </a>
+                </div>
+                <div class="asset-links">
+                  <a href="images/01_method_comparison_offscreen_and_infov.png" target="_blank">Open PNG</a>
+                  <a href="images/01_method_comparison_offscreen_and_infov.svg" target="_blank">Open SVG (Vector)</a>
+                </div>
+                  <p class="caption">Soft probabilistic negative evidence with uncertain camera geometry cuts point FOV violations by ~70–77% and improves MDE, Energy Score, and exact NLL on both DFL and Metrica while preserving in-FOV detector-miss safety — unlike hard FOV masking, which explodes NLL on both categories.</p>
+                  <div class="provenance"><strong>Provenance:</strong> Sources: week5_benchmark_results.json | Split: DFL 7-match LOMO + Metrica 3-match zero-shot | Policy: medium_broadcast (realistic_primary uncertain camera) | GT shown: Metrics only</div>
+                </article><article class="card ">
+                  <div class="card-header">
+                    <h3>Per-Match Paired Improvement &amp; Camera-Consistency Gain (10/10 Matches)</h3>
+                    <div class="badges"><span class="badge badge-bench">All 10 Matches</span></div>
+                  </div>
+                  
+                <div class="media-wrap">
+                  <a href="images/02_per_match_improvement_and_fov.png" target="_blank" title="Open full-resolution PNG">
+                    <img src="images/02_per_match_improvement_and_fov.png" alt="Per-Match Paired Improvement &amp; Camera-Consistency Gain (10/10 Matches)" loading="lazy" />
+                  </a>
+                </div>
+                <div class="asset-links">
+                  <a href="images/02_per_match_improvement_and_fov.png" target="_blank">Open PNG</a>
+                  <a href="images/02_per_match_improvement_and_fov.svg" target="_blank">Open SVG (Vector)</a>
+                </div>
+                  <p class="caption">Paired dumbbell comparisons across all 10 held-out matches showing how adding uncertain-camera probabilistic negative evidence to B5 simultaneously reduces MDE, Energy Score, and point FOV violations.</p>
+                  <div class="provenance"><strong>Provenance:</strong> Sources: week5_benchmark_results.json | Split: DFL 7-match LOMO + Metrica 3-match zero-shot | Policy: medium_broadcast | GT shown: Metrics only</div>
+                </article><article class="card ">
+                  <div class="card-header">
+                    <h3>Horizon Error, FOV Violations &amp; Non-Gaussian HDR Calibration (DFL LOMO)</h3>
+                    <div class="badges"><span class="badge badge-bench">0.4–8.0 s &amp; HDR</span></div>
+                  </div>
+                  
+                <div class="media-wrap">
+                  <a href="images/04_horizon_and_calibration_week5.png" target="_blank" title="Open full-resolution PNG">
+                    <img src="images/04_horizon_and_calibration_week5.png" alt="Horizon Error, FOV Violations &amp; Non-Gaussian HDR Calibration (DFL LOMO)" loading="lazy" />
+                  </a>
+                </div>
+                <div class="asset-links">
+                  <a href="images/04_horizon_and_calibration_week5.png" target="_blank">Open PNG</a>
+                  <a href="images/04_horizon_and_calibration_week5.svg" target="_blank">Open SVG (Vector)</a>
+                </div>
+                  <p class="caption">B5_neg_ev maintains calibrated 90% HDR coverage across all age bands (including 5–10 s) while slashing 8.0 s FOV violations sharply; hard FOV masking collapses 5–10 s HDR coverage below nominal.</p>
+                  <div class="provenance"><strong>Provenance:</strong> Sources: week5_benchmark_results.json | Split: DFL 7-match LOMO | Policy: medium_broadcast | GT shown: Metrics only</div>
+                </article>
+              </div>
+            </section><section id="ablations-and-failures" class="section">
+              <div class="section-head">
+                <h2>3. Robustness Ablations (A–D) &amp; Candid Failure Cases</h2>
+                <p>Stress-testing p_det, camera calibration noise, boundary-uncertainty mismatch, 0%–25% detector dropout, 4 camera policies, and failure modes.</p>
+              </div>
+              <div class="grid grid-single">
+                <article class="card card-wide">
+                  <div class="card-header">
+                    <h3>Week 5 Ablations: p_det Sensitivity, Camera Geometry Noise, Dropout Stress &amp; 4 Camera Policies</h3>
+                    <div class="badges"><span class="badge badge-audit">Ablations A–D (J03WMX)</span></div>
+                  </div>
+                  
+                <div class="media-wrap">
+                  <a href="images/05_ablations_pdet_camera_noise_dropout.png" target="_blank" title="Open full-resolution PNG">
+                    <img src="images/05_ablations_pdet_camera_noise_dropout.png" alt="Week 5 Ablations: p_det Sensitivity, Camera Geometry Noise, Dropout Stress &amp; 4 Camera Policies" loading="lazy" />
+                  </a>
+                </div>
+                <div class="asset-links">
+                  <a href="images/05_ablations_pdet_camera_noise_dropout.png" target="_blank">Open PNG</a>
+                  <a href="images/05_ablations_pdet_camera_noise_dropout.svg" target="_blank">Open SVG (Vector)</a>
+                </div>
+                  <p class="caption">Four-panel sensitivity audit: probabilistic negative evidence behaves smoothly across p_det, retains gains under severe 3 m / 3° homography noise ONLY when boundary uncertainty is modeled (overconfident sigma hurts NLL), stays robust up to 25% detector dropout, and improves all 4 camera policies.</p>
+                  <div class="provenance"><strong>Provenance:</strong> Sources: week5_benchmark_results.json | Split: DFL-MAT-J03WMX ablation suite | Policy: All 4 policies + 5 camera calibration noise presets | GT shown: Metrics only</div>
+                </article><article class="card card-wide">
+                  <div class="card-header">
+                    <h3>Week 5 Failure &amp; Limitation Cases (In-FOV Boundary Miss, Counter-Run, Goalkeeper Drag)</h3>
+                    <div class="badges"><span class="badge badge-gt">Eval-Only GT</span> <span class="badge badge-sim">Failure Audit</span></div>
+                  </div>
+                  
+                <div class="media-wrap">
+                  <a href="images/06_failure_cases_week5_pitch.png" target="_blank" title="Open full-resolution PNG">
+                    <img src="images/06_failure_cases_week5_pitch.png" alt="Week 5 Failure &amp; Limitation Cases (In-FOV Boundary Miss, Counter-Run, Goalkeeper Drag)" loading="lazy" />
+                  </a>
+                </div>
+                <div class="asset-links">
+                  <a href="images/06_failure_cases_week5_pitch.png" target="_blank">Open PNG</a>
+                  <a href="images/06_failure_cases_week5_pitch.svg" target="_blank">Open SVG (Vector)</a>
+                </div>
+                  <p class="caption">Three failure regimes: a near-boundary in-FOV detector miss (showing why soft p_det &lt; 1 degrades gently while hard masking jumps far outside V_t), an unobservable solo breakaway (0002F5), and stationary goalkeeper drag (0002DR).</p>
+                  <div class="provenance"><strong>Provenance:</strong> Sources: week5_benchmark_results.json, cache_5hz/DFL-MAT-J03WMX P2 | Split: DFL-MAT-J03WMX failure audit | Policy: medium_broadcast | GT shown: Yes (eval-only)</div>
+                </article>
+              </div>
+            </section>
+
+  <section id="reproducibility" class="section">
+    <div class="section-head">
+      <h2>Underlying Reports, Provenance &amp; Regeneration</h2>
+      <p>Every figure and video in this showcase is generated directly from validated benchmark/audit JSON outputs and normalized 5 Hz tracking caches (see <code>manifest.json</code>).</p>
+    </div>
+    <div class="overview-box">
+      <h3>Authoritative Research Reports &amp; Outputs</h3>
+      <ul><li><code>docs/WEEK5_CAMERA_AWARE_NEGATIVE_EVIDENCE.md</code> — Complete Week 5 technical report (leakage audit, math, results, ablations, failure cases, conclusions).</li>
+<li><code>docs/WEEK4_1_B5_SCIENTIFIC_AUDIT.md</code> — Week 4.1 scientific audit motivating Week 5&#x27;s FOV-consistency objective.</li>
+<li><code>docs/EXPERIMENT_OUTPUT_STANDARD.md</code> — Permanent GoalX weekly visual &amp; provenance standard.</li></ul>
+      <h3>Exact Showcase Regeneration Commands</h3>
+      <pre class="code-block"># 1. Run full Week 5 benchmark &amp; ablations
+.\.venv312\Scripts\python.exe research/real_data/evaluation/week5_benchmark.py
+
+# 2. Regenerate Week 5 visual showcase (6 PNG/SVG + 1 MP4/GIF + HTML + manifest + ZIP)
+.\.venv312\Scripts\python.exe research/real_data/visualisation/build_week5_showcase.py</pre>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="container">
+    GoalX Visual Research Showcase &mdash; Generated programmatically from verified DFL/IDSSE (7 matches) and Metrica Sports (3 matches) tracking benchmarks. All hidden ground-truth overlays in animations and pitch diagrams are strictly evaluation-only.
+  </div>
+</footer>
+</body>
+</html>

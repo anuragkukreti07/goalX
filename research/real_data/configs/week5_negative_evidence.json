@@ -1,0 +1,31 @@
+{
+  "experiment_id": "week5_camera_aware_negative_evidence_v1",
+  "description": "Week 5 causal camera-aware negative-observation likelihood evaluation with uncertain camera geometry.",
+  "primary_camera_noise_preset": "realistic_primary",
+  "camera_noise_seed_offset": 5001,
+  "shuffled_camera_control_seed": 202650,
+  "p_det_tuning_grid_dfl_lomo": [0.50, 0.70, 0.85, 0.92],
+  "p_det_sensitivity_grid": [0.0, 0.50, 0.70, 0.85, 0.92, 0.97],
+  "camera_noise_ablation_presets": [
+    "exact_oracle",
+    "mild",
+    "realistic_primary",
+    "severe",
+    "severe_mismatched_overconfident"
+  ],
+  "dropout_sensitivity_rates": [0.0, 0.05, 0.15, 0.25],
+  "camera_policy_ablation_ids": [
+    "tight_follow",
+    "medium_broadcast",
+    "wide_tactical",
+    "high_lag_broadcast"
+  ],
+  "quadrature_order": 9,
+  "hdr_grid_n": 25,
+  "max_offscreen_age_s": 10.0,
+  "horizons_s": [0.4, 1.0, 2.0, 3.0, 5.0, 8.0],
+  "horizon_tolerance_s": 0.2,
+  "eval_stride": 2,
+  "boundary_near_threshold_m": 3.0,
+  "crowd_proximity_threshold_m": 2.5
+}
