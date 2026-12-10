@@ -91,7 +91,22 @@ See `docs/WEEK2_SIMULATOR_AND_BASELINES.md` for full geometry, assumptions, and 
   `evaluation/week2_benchmark.py`, `evaluation/week2_plots.py`, `evaluation/test_week2.py`:
   reproducible DFL LOMO, Fortuna grouped sensitivity, Metrica zero-shot, 4-policy check,
   7 diagnostic plots, overall + age-windowed coverage accounting, consistent `Support \ V_t`
-  KDE/HDR scoring, and 16 causality/geometry/sampler-safety/oracle/coverage unit tests.
+  KDE/HDR scoring, and 18 causality/geometry/sampler-safety/oracle/coverage unit tests.
+
+## Week 3: Evaluation Protocol, Calibration & Leakage Audit
+
+See `docs/WEEK3_EVALUATION_PROTOCOL.md` for full specifications and audit findings:
+
+- Period-scoped composite evaluation keys (`(period, frame_id, entity_id)`, `(period, frame_id)`,
+  `(period, frame_id, margin, grid_step)`, `(period, entity_id)`) in `evaluation/week2_metrics.py`
+  and `evaluation/week2_benchmark.py`, preventing cross-period timestamp interleaving.
+- Tail-safe particle subsampling (`np.linspace(0, m-1, 64, dtype=int)`), 50/80/90/95% HDR
+  signed/absolute calibration stratified by category, age band, and horizon, explicit KDE
+  subsampling denominators, `validate_metric_denominators()`, and `compute_paired_match_comparisons()`.
+- `evaluation/week3_audit.py`: 10-match period/frame identity audit, age-window sensitivity
+  (`5/10/15/20 s`), KDE subsampling bias audit, Energy Score MC/particle sensitivity, support-margin,
+  KDE grid resolution, and seed stability audits.
+- `evaluation/test_week3_evaluation.py`: 6 deterministic regression and spy-based train/test leakage tests.
 
 ## Other tools
 

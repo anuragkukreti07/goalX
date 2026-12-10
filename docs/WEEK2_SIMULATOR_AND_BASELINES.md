@@ -134,15 +134,19 @@ Scoring metrics in Section 7 evaluate predictions within the configured `<= 10.0
 
 ## 7. Revised Benchmark Results (`medium_broadcast`, `<= 10.0 s` Window, `±5.0 m` Support)
 
+> **Week 3 evaluation-integrity update:** The tables below reflect the rerun of `week2_benchmark.py` after two Week 3 evaluation corrections (detailed in `docs/WEEK3_EVALUATION_PROTOCOL.md`):
+> 1. **Period-scoped composite keys (`(period, frame_id, entity_id)`, `(period, frame_id)`, `(period, entity_id)`):** Prevented cross-half episode interleaving where Period 1 and Period 2 timestamps both reset to `0 s`, reducing `step_speed_gt_12mps_rate` from `11.15%–11.23%` to `0.03%–0.13%` and correcting `FDE` by `~0.01–0.06 m`.
+> 2. **Tail-safe particle subsampling (`np.linspace(0, m-1, 64, dtype=int)`):** Replaced `samples[:: m//48][:48]` in `energy_score_from_samples` and `particle_kde_nll_and_hdr`, which had truncated indices `240..255` of systematically resampled B4 clouds (`+0.15 m` artificial Energy Score bias). Fixing this reduced `B4` Energy Score from `3.78 → 3.63 m` (DFL) and `3.49 → 3.33 m` (Metrica), while `B0–B3` MDE, Energy Score, Gaussian NLL, and HDR metrics were unchanged.
+
 ### 7.1 Primary: DFL 7-Match Leave-One-Match-Out (`camera_excluded_offscreen`)
 
 | Method | MDE (m) | FDE (m) | Energy Score (m) | Gaussian NLL (nats) | Trunc. KDE NLL† (nats) | 90% HDR Cov / Area | Point / Sample FOV Viol | Out-of-Support |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | `B0_abstain` | — | — | — | — | — | — | — | `0` |
-| `B1_last_observed` | `7.20 ± 0.51` | `9.51 ± 0.80` | `5.27 ± 0.36` | `6.18 ± 0.16` | — | `86.2%` / `528 m²` | `19.9%` / `19.6%` | `0` |
-| `B2_windowed_damped_cv` | **`4.81 ± 0.36`** | **`7.07 ± 0.59`** | **`3.55 ± 0.24`** | **`5.19 ± 0.19`** | — | `93.3%` / **`363 m²`** | `3.6%` / `12.8%` | `0` |
-| `B3_ou_kalman` (non-oracle) | `4.94 ± 0.38` | `7.19 ± 0.61` | `3.84 ± 0.20` | `5.41 ± 0.19` | — | `99.0%` / `842 m²` | `3.6%` / `14.9%` | `0` |
-| `B4_oracle_conditioned_fov_ablation`* | `4.84 ± 0.32` | `7.50 ± 0.57` | `3.78 ± 0.19` | — | `5.44 ± 0.07`† | `97.6%` / `567 m²` | **`0.12%`** / **`0.00%`**‡ | `0` |
+| `B1_last_observed` | `7.20 ± 0.51` | `9.51 ± 0.79` | `5.27 ± 0.36` | `6.18 ± 0.16` | — | `86.2%` / `528 m²` | `19.9%` / `19.6%` | `0` |
+| `B2_windowed_damped_cv` | **`4.81 ± 0.36`** | **`7.08 ± 0.58`** | **`3.55 ± 0.24`** | **`5.19 ± 0.19`** | — | `93.3%` / **`363 m²`** | `3.6%` / `12.8%` | `0` |
+| `B3_ou_kalman` (non-oracle) | `4.94 ± 0.38` | `7.21 ± 0.60` | `3.84 ± 0.20` | `5.41 ± 0.19` | — | `99.0%` / `842 m²` | `3.6%` / `14.9%` | `0` |
+| `B4_oracle_conditioned_fov_ablation`* | `4.84 ± 0.32` | `7.52 ± 0.56` | `3.63 ± 0.19` | — | `5.46 ± 0.07`† | `98.1%` / `607 m²` | **`0.12%`** / **`0.00%`**‡ | `0` |
 
 *\*Oracle-conditioned ablation (`uses_oracle_visibility_category=True` + exact `V_t`). †Truncated Silverman KDE NLL on `Support \ V_t`; not directly comparable to unbounded Gaussian NLL. ‡Constraint satisfaction by construction.*
 
@@ -164,36 +168,36 @@ Scoring metrics in Section 7 evaluate predictions within the configured `<= 10.0
 
 | Split Direction | `B1` MDE / ES | `B2` MDE / ES | `B3` MDE / ES | `B4` (Oracle) MDE / ES (Sample FOV Viol) |
 |---|---:|---:|---:|---:|
-| Train 2 non-Fortuna → Test 5 Fortuna | `7.43 / 5.43 m` | **`4.94 / 3.65 m`** | `5.09 / 3.92 m` | `4.95 / 3.85 m` (`0.00%`‡) |
-| Train 5 Fortuna → Test 2 non-Fortuna | `6.63 / 4.87 m` | **`4.46 / 3.32 m`** | `4.57 / 3.63 m` | `4.58 / 3.62 m` (`0.00%`‡) |
+| Train 2 non-Fortuna → Test 5 Fortuna | `7.43 / 5.43 m` | **`4.94 / 3.65 m`** | `5.09 / 3.92 m` | `4.95 / 3.69 m` (`0.00%`‡) |
+| Train 5 Fortuna → Test 2 non-Fortuna | `6.63 / 4.87 m` | **`4.46 / 3.32 m`** | `4.57 / 3.63 m` | `4.58 / 3.46 m` (`0.00%`‡) |
 
 ### 7.4 External: Metrica Sports 3-Match Zero-Shot (`camera_excluded_offscreen`, no Metrica tuning)
 
 | Method | MDE (m) | FDE (m) | Energy Score (m) | 8.0 s MDE (m) | Gaussian / Trunc. KDE NLL (nats) | 90% HDR Cov / Area | Sample FOV Viol | Out-of-Support |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| `B1_last_observed` | `6.50 ± 0.17` | `8.52 ± 0.27` | `4.76 ± 0.12` | `11.03 ± 0.34` | `5.89 ± 0.07` (G) | `84.7%` / `363 m²` | `18.41%` | `0` |
-| `B2_windowed_damped_cv` | **`4.18 ± 0.04`** | **`6.14 ± 0.14`** | **`3.16 ± 0.04`** | `8.18 ± 0.09` | **`4.88 ± 0.03`** (G) | `95.3%` / **`354 m²`** | `13.03%` | `0` |
-| `B3_ou_kalman` (non-oracle) | `4.30 ± 0.04` | `6.26 ± 0.14` | `3.50 ± 0.04` | `8.32 ± 0.11` | `5.12 ± 0.04` (G) | `99.5%` / `817 m²` | `15.15%` | `0` |
-| `B4_oracle_conditioned_fov_ablation`* | `4.32 ± 0.10` | `6.76 ± 0.16` | `3.49 ± 0.05` | **`8.07 ± 0.17`** | `5.32 ± 0.04` (KDE†) | `98.4%` / `541 m²` | **`0.00%`**‡ | `0` |
+| `B1_last_observed` | `6.50 ± 0.17` | `8.57 ± 0.28` | `4.76 ± 0.12` | `11.03 ± 0.34` | `5.89 ± 0.07` (G) | `84.7%` / `363 m²` | `18.41%` | `0` |
+| `B2_windowed_damped_cv` | **`4.18 ± 0.04`** | **`6.20 ± 0.12`** | **`3.16 ± 0.04`** | `8.18 ± 0.09` | **`4.88 ± 0.03`** (G) | `95.3%` / **`354 m²`** | `13.03%` | `0` |
+| `B3_ou_kalman` (non-oracle) | `4.30 ± 0.04` | `6.32 ± 0.12` | `3.50 ± 0.04` | `8.32 ± 0.11` | `5.12 ± 0.04` (G) | `99.5%` / `817 m²` | `15.15%` | `0` |
+| `B4_oracle_conditioned_fov_ablation`* | `4.32 ± 0.10` | `6.82 ± 0.18` | `3.33 ± 0.05` | **`8.07 ± 0.17`** | `5.34 ± 0.04` (KDE†) | `98.7%` / `579 m²` | **`0.00%`**‡ | `0` |
 
 ### 7.5 Camera Policy Sensitivity (`DFL-MAT-J03WMX`)
 
 | Policy | Off-Screen % | `B3` MDE / ES / Sample FOV Viol | `B4` (Oracle) MDE / ES / Sample FOV Viol / OOS |
 |---|---:|---:|---:|
-| `tight_follow` | `46.39%` | `5.65 / 4.24 m / 10.6%` | `5.58 / 4.23 m / 0.0% / 0` |
-| `medium_broadcast` | `30.75%` | `4.89 / 3.77 m / 13.2%` | `4.90 / 3.78 m / 0.0% / 0` |
-| `wide_tactical` | `15.30%` | `3.74 / 3.20 m / 17.0%` | `3.98 / 3.24 m / 0.0% / 0` |
-| `high_lag_broadcast` | `32.07%` | `4.76 / 3.75 m / 15.3%` | `4.78 / 3.74 m / 0.0% / 0` |
+| `tight_follow` | `46.39%` | `5.65 / 4.24 m / 10.6%` | `5.58 / 4.07 m / 0.0% / 0` |
+| `medium_broadcast` | `30.75%` | `4.89 / 3.77 m / 13.2%` | `4.90 / 3.63 m / 0.0% / 0` |
+| `wide_tactical` | `15.30%` | `3.74 / 3.20 m / 17.0%` | `3.98 / 3.08 m / 0.0% / 0` |
+| `high_lag_broadcast` | `32.07%` | `4.76 / 3.75 m / 15.3%` | `4.78 / 3.59 m / 0.0% / 0` |
 
 ---
 
 ## 8. Metric-by-Metric Interpretation & Known Limitations
 
 - **MDE:** `B2_windowed_damped_cv` achieves the lowest overall MDE on both DFL LOMO (`4.81 ± 0.36 m`) and Metrica zero-shot (`4.18 ± 0.04 m`), and leads every short-to-mid horizon (`0.4–5.0 s`). `B4_oracle_conditioned_fov_ablation` improves over its non-oracle `B3` parent on DFL (`4.84 m` vs `4.94 m`) and achieves the lowest `8.0 s` MDE (`8.98 m` DFL / `8.07 m` Metrica), but is **not** universally better than `B2` (nor even `B3` on Metrica `Sample_Game_3` or `wide_tactical`, where short-horizon FOV boundary repulsion increases mean error slightly).
-- **FDE:** `B2` leads on both DFL (`7.07 m`) and Metrica (`6.14 m`); `B4`'s episode-end FDE (`7.50 m` DFL / `6.76 m` Metrica) is higher than `B3` (`7.19 m` / `6.26 m`) because right before a player re-enters the advancing camera frustum, FOV-complement conditioning pushes the posterior mean away from the approaching viewport edge (visible in `05_episode_b1_b4_comparison.png`).
-- **Energy Score (primary cross-family proper score):** `B2` leads cleanly on both DFL (`3.55 ± 0.24 m`) and Metrica (`3.16 ± 0.04 m`). `B4` improves modestly over `B3` (`3.78 vs 3.84 m` DFL; `3.49 vs 3.50 m` Metrica), largely because `B3`'s Week 2 grid lower bound `sigma_a = 2.0` left `B3` over-dispersed at long horizons.
-- **NLL / KDE NLL:** Among unbounded analytical Gaussians, `B2` leads DFL (`5.19 nats`) and Metrica (`4.88 nats`) on off-screen targets, while `B3` leads on short `in_fov_detector_miss` bursts (`1.39 vs 1.54 nats`). `B4`'s truncated `kde_nll_in_support_nats` (`5.44 nats` DFL, `5.32 nats` Metrica) is strictly normalized on `Support \ V_t` and reported separately without apples-to-apples comparison to `B1–B3`.
-- **HDR Calibration & Sharpness:** `B2` produces the sharpest well-calibrated 90% HDR (`93.3%` coverage / `363 m²` DFL; `95.3%` / `354 m²` Metrica). `B4` reduces `B3`'s over-dispersed 90% HDR area by `32.7%` (`842 → 567 m²` DFL; `817 → 541 m²` Metrica) while keeping coverage close to nominal (`97.6%` / `98.4%`).
+- **FDE:** `B2` leads on both DFL (`7.08 m`) and Metrica (`6.20 m`); `B4`'s episode-end FDE (`7.52 m` DFL / `6.82 m` Metrica) is higher than `B3` (`7.21 m` / `6.32 m`) because right before a player re-enters the advancing camera frustum, FOV-complement conditioning pushes the posterior mean away from the approaching viewport edge (visible in `05_episode_b1_b4_comparison.png`).
+- **Energy Score (primary cross-family proper score):** `B2` leads cleanly on both DFL (`3.55 ± 0.24 m`) and Metrica (`3.16 ± 0.04 m`). With the Week 3 tail-safe particle subsampling fix, `B4` improves substantially over its non-oracle `B3` parent on every single match (`3.63 vs 3.84 m`, `-0.21 m` across 7/7 DFL matches; `3.33 vs 3.50 m`, `-0.17 m` across 3/3 Metrica matches) and across all 4 camera policies, though it still trails `B2` (`-0.075 m` DFL; `-0.175 m` Metrica) because `B3`'s Week 2 grid lower bound `sigma_a = 2.0` leaves `B3` over-dispersed.
+- **NLL / KDE NLL:** Among unbounded analytical Gaussians, `B2` leads DFL (`5.19 nats`) and Metrica (`4.88 nats`) on off-screen targets, while `B3` leads on short `in_fov_detector_miss` bursts (`1.39 vs 1.54 nats`). `B4`'s truncated `kde_nll_in_support_nats` (`5.46 nats` DFL, `5.34 nats` Metrica; evaluated on a `systematic_stride=5` subset of `67,250 / 336,237` DFL and `28,690 / 143,443` Metrica eligible particle predictions) is strictly normalized on `Support \ V_t` and reported separately without apples-to-apples comparison to `B1–B3`.
+- **HDR Calibration & Sharpness:** `B2` produces the sharpest well-calibrated 90% HDR (`93.3%` coverage / `363 m²` DFL; `95.3%` / `354 m²` Metrica). `B4` reduces `B3`'s over-dispersed 90% HDR area by `27.8%` (`842 → 607 m²` DFL; `817 → 579 m²` Metrica) while keeping coverage close to nominal (`98.1%` / `98.7%`).
 - **FOV Constraint Satisfaction:** `B4`'s `0.00%` sample FOV violation (vs. `12.8%–19.6%` for `B1–B3`) is constraint satisfaction by construction given oracle visibility + frustum; residual `0.12%–0.14%` point-mean FOV violation reflects non-convex bimodal posterior means falling inside `V_t`.
 - **Candid failure case (`06_failure_case_offscreen_turn.png`):** `DFL-OBJ-J01APO` executes a `36.3 m` unobserved transition sprint over `6.4 s`; all kinematic baselines fail by `22–26 m`, quantifying the tactical-context gap targeted in Week 4.
 - **Sample-size caution:** 7 DFL matches (5 sharing Fortuna Düsseldorf) and 3 Metrica matches cannot support population-level significance claims.

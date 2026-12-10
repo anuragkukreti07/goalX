@@ -31,7 +31,11 @@ from baselines.kinematic import (
     run_b4_ou_kalman_fov_complement,
 )
 from evaluation.data_loader import PeriodTrackingData, load_period_tracking
-from evaluation.week2_metrics import aggregate_match_metrics, evaluate_predictions_for_match
+from evaluation.week2_metrics import (
+    aggregate_match_metrics,
+    compute_paired_match_comparisons,
+    evaluate_predictions_for_match,
+)
 from loaders.common_schema import write_json
 from visibility.mask import inside_viewport
 from visibility.policies import DEFAULT_CAMERA_POLICIES, CameraFrameState, simulate_camera_trajectory
@@ -60,6 +64,8 @@ class PreparedMatch:
         self.match_id = match_id
         self.periods = periods
         self.policy_id = policy_id
+        self.dropout_cfg = dropout_cfg
+        self.seed = seed
         self.camera_states_by_period: dict[int, list[CameraFrameState]] = {}
         self.categories_by_period: dict[int, np.ndarray] = {}
         self.obs_xy_by_period: dict[int, np.ndarray] = {}
@@ -130,8 +136,8 @@ def _evaluate_method_on_match(
 ) -> dict[str, object]:
     """Run one causal baseline across all periods & entities of a match, then score."""
     all_records = []
-    gt_lookup: dict[tuple[int, str], np.ndarray] = {}
-    cam_lookup: dict[int, CameraFrameState] = {}
+    gt_lookup: dict[tuple[int, int, str], np.ndarray] = {}
+    cam_lookup: dict[tuple[int, int], CameraFrameState] = {}
     b4_path_counts: dict[str, int] = {
         "importance_sampling": 0,
         "deterministic_grid_fallback": 0,
@@ -143,7 +149,7 @@ def _evaluate_method_on_match(
         cats = prep.categories_by_period[pdata.period]
         obs_xy = prep.obs_xy_by_period[pdata.period]
         for cs in cam_sub:
-            cam_lookup[cs.frame_id] = cs
+            cam_lookup[(pdata.period, cs.frame_id)] = cs
 
         n_ent = len(pdata.entity_ids)
         for i in range(n_ent):
@@ -209,7 +215,7 @@ def _evaluate_method_on_match(
             # Pass ALL eligible missing targets (including cold-start and > max_age_s) so
             # evaluate_predictions_for_match reports both overall and age-windowed coverage.
             for rec in recs:
-                gt_lookup[(rec.frame_id, rec.entity_id)] = gt_by_fid[rec.frame_id]
+                gt_lookup[(pdata.period, rec.frame_id, rec.entity_id)] = gt_by_fid[rec.frame_id]
                 all_records.append(rec)
 
     res = evaluate_predictions_for_match(
@@ -229,13 +235,20 @@ def _evaluate_method_on_match(
 def _tune_on_train_matches(
     train_matches: list[PreparedMatch],
     cfg: dict[str, object],
-    score_cache: dict[tuple[str, str, object], float | None] | None = None,
+    score_cache: dict[tuple[object, ...], float | None] | None = None,
+    *,
+    split_label: str = "unspecified",
+    on_tune_call=None,
 ) -> dict[str, object]:
     """Tune B1, B2, B3 hyperparameters strictly on `train_matches` minimizing match-mean Energy Score.
 
-    `score_cache` optionally memoizes pure single-match scores keyed by `(match_id, method, config)`
-    so repeated cross-validation folds reuse identical per-match computations with zero leakage.
+    `score_cache` memoizes pure single-match scores keyed by full identity
+    `(dataset, match_id, policy_id, seed, dropout_cfg, max_age, tune_stride, method, config)`
+    so cached scores can never collide across different matches, policies, seeds, or age windows.
     """
+    if on_tune_call is not None:
+        on_tune_call(split_label, [m.match_id for m in train_matches], [m.dataset for m in train_matches])
+
     grid = cfg["tuning_grid"]
     horizons = tuple(cfg["horizons_s"])
     htol = float(cfg["horizon_tolerance_s"])
@@ -246,7 +259,7 @@ def _tune_on_train_matches(
     tune_stride = 5
 
     def _match_es(m: PreparedMatch, method: str, cand: object) -> float | None:
-        key = (m.match_id, method, cand)
+        key = (m.dataset, m.match_id, m.policy_id, m.seed, m.dropout_cfg, max_age, tune_stride, method, cand)
         if key not in cache:
             cache[key] = _evaluate_method_on_match(
                 m, method, cand, horizons_s=horizons, horizon_tol_s=htol,
@@ -346,38 +359,29 @@ def _load_match_periods(norm_root: Path, dataset: str, match_id: str, inference_
     return [load_period_tracking(pf, inference_fps=inference_fps, cache_dir=cache_dir) for pf in p_files]
 
 
-def run_benchmark(config_path: str | Path, norm_root: str | Path, out_dir: str | Path) -> dict[str, object]:
-    t0 = time.perf_counter()
-    cfg = json.loads(Path(config_path).read_text(encoding="utf-8"))
-    norm_path = Path(norm_root)
-    out_path = Path(out_dir)
-    out_path.mkdir(parents=True, exist_ok=True)
-    cache_dir = norm_path / "cache_5hz"
+def run_split_protocol(
+    dfl_prepared: dict[str, PreparedMatch],
+    metrica_prepared: dict[str, PreparedMatch],
+    cfg: dict[str, object],
+    *,
+    eval_stride: int = 2,
+    on_tune_call=None,
+) -> dict[str, object]:
+    """Execute the locked DFL LOMO + Fortuna grouped + Metrica zero-shot protocol with train-only tuning.
 
-    inf_fps = float(cfg["inference_fps"])
+    Exposed separately from disk I/O so automated leakage tests can spy directly on every tuning
+    invocation (`on_tune_call(split_label, train_match_ids, train_datasets)`) without loading
+    multi-gigabyte tracking files.
+    """
     seed = int(cfg["seed"])
-    policy_id = str(cfg["primary_camera_policy"])
-    drop_cfg = DetectorDropoutConfig(**cfg["detector_dropout"])
-
-    dfl_ids = sorted(cfg["fortuna_dusseldorf_matches"] + cfg["non_fortuna_dfl_matches"])
+    fortuna_ids = list(cfg["fortuna_dusseldorf_matches"])
+    non_fortuna_ids = list(cfg["non_fortuna_dfl_matches"])
+    dfl_ids = sorted(fortuna_ids + non_fortuna_ids)
     metrica_ids = list(cfg["metrica_zero_shot_matches"])
-
-    print(f"[Week2] Loading 7 DFL + 3 Metrica matches at {inf_fps} Hz (camera at 25 Hz)...", flush=True)
-    dfl_prepared: dict[str, PreparedMatch] = {}
-    for mid in dfl_ids:
-        periods = _load_match_periods(norm_path, "dfl_idsse", mid, inf_fps, cache_dir)
-        dfl_prepared[mid] = PreparedMatch("dfl_idsse", mid, periods, policy_id, drop_cfg, seed)
-        print(f"  [DFL] {mid}: {dfl_prepared[mid].visibility_summary}", flush=True)
-
-    metrica_prepared: dict[str, PreparedMatch] = {}
-    for mid in metrica_ids:
-        periods = _load_match_periods(norm_path, "metrica", mid, inf_fps, cache_dir)
-        metrica_prepared[mid] = PreparedMatch("metrica", mid, periods, policy_id, drop_cfg, seed)
-        print(f"  [Metrica] {mid}: {metrica_prepared[mid].visibility_summary}", flush=True)
 
     # 1. Primary: 7-fold Leave-One-Match-Out on DFL
     print("\n[Week2] Running 7-fold DFL Leave-One-Match-Out (train-only tuning)...", flush=True)
-    score_cache: dict[tuple[str, str, object], float | None] = {}
+    score_cache: dict[tuple[object, ...], float | None] = {}
     lomo_folds = []
     lomo_by_method: dict[str, list[dict[str, object]]] = {
         m: [] for m in ("B0_abstain", "B1_last_observed", "B2_windowed_damped_cv", "B3_ou_kalman", B4_METHOD_ID)
@@ -386,12 +390,18 @@ def run_benchmark(config_path: str | Path, norm_root: str | Path, out_dir: str |
 
     for test_mid in dfl_ids:
         train_list = [dfl_prepared[m] for m in dfl_ids if m != test_mid]
-        tuned = _tune_on_train_matches(train_list, cfg, score_cache=score_cache)
+        tuned = _tune_on_train_matches(
+            train_list,
+            cfg,
+            score_cache=score_cache,
+            split_label=f"dfl_lomo_test={test_mid}",
+            on_tune_call=on_tune_call,
+        )
         tuned_b1_list.append(tuned["B1_last_observed"])
         tuned_b2_list.append(tuned["B2_windowed_damped_cv"])
         tuned_b3_list.append(tuned["B3_ou_kalman"])
 
-        fold_res = _evaluate_all_methods(dfl_prepared[test_mid], tuned, cfg, eval_stride=2)
+        fold_res = _evaluate_all_methods(dfl_prepared[test_mid], tuned, cfg, eval_stride=eval_stride)
         for m, r in fold_res.items():
             lomo_by_method[m].append(r)
         lomo_folds.append(
@@ -421,24 +431,49 @@ def run_benchmark(config_path: str | Path, norm_root: str | Path, out_dir: str |
         for m in lomo_by_method
     }
 
+    dfl_paired = {
+        "B2_vs_B3": compute_paired_match_comparisons(
+            dfl_ids, lomo_by_method["B2_windowed_damped_cv"], lomo_by_method["B3_ou_kalman"],
+            method_a="B2_windowed_damped_cv", method_b="B3_ou_kalman",
+        ),
+        "B2_vs_B4_oracle": compute_paired_match_comparisons(
+            dfl_ids, lomo_by_method["B2_windowed_damped_cv"], lomo_by_method[B4_METHOD_ID],
+            method_a="B2_windowed_damped_cv", method_b=B4_METHOD_ID,
+        ),
+        "B3_vs_B4_oracle": compute_paired_match_comparisons(
+            dfl_ids, lomo_by_method["B3_ou_kalman"], lomo_by_method[B4_METHOD_ID],
+            method_a="B3_ou_kalman", method_b=B4_METHOD_ID,
+        ),
+    }
+
     # 2. Secondary: Fortuna Düsseldorf Grouped Sensitivity Check
     print("\n[Week2] Running Fortuna Düsseldorf grouped sensitivity analysis...", flush=True)
-    fortuna_ids = list(cfg["fortuna_dusseldorf_matches"])
-    non_fortuna_ids = list(cfg["non_fortuna_dfl_matches"])
 
     # Direction A: Tune on 2 non-Fortuna matches -> evaluate on 5 Fortuna matches
-    tuned_non_fortuna = _tune_on_train_matches([dfl_prepared[m] for m in non_fortuna_ids], cfg, score_cache=score_cache)
+    tuned_non_fortuna = _tune_on_train_matches(
+        [dfl_prepared[m] for m in non_fortuna_ids],
+        cfg,
+        score_cache=score_cache,
+        split_label="fortuna_train_non_fortuna_test_fortuna",
+        on_tune_call=on_tune_call,
+    )
     fortuna_test_by_m: dict[str, list[dict[str, object]]] = {m: [] for m in lomo_by_method}
     for mid in fortuna_ids:
-        r = _evaluate_all_methods(dfl_prepared[mid], tuned_non_fortuna, cfg, eval_stride=2)
+        r = _evaluate_all_methods(dfl_prepared[mid], tuned_non_fortuna, cfg, eval_stride=eval_stride)
         for m in fortuna_test_by_m:
             fortuna_test_by_m[m].append(r[m])
 
     # Direction B: Tune on 5 Fortuna matches -> evaluate on 2 non-Fortuna matches
-    tuned_fortuna = _tune_on_train_matches([dfl_prepared[m] for m in fortuna_ids], cfg, score_cache=score_cache)
+    tuned_fortuna = _tune_on_train_matches(
+        [dfl_prepared[m] for m in fortuna_ids],
+        cfg,
+        score_cache=score_cache,
+        split_label="fortuna_train_fortuna_test_non_fortuna",
+        on_tune_call=on_tune_call,
+    )
     non_fortuna_test_by_m: dict[str, list[dict[str, object]]] = {m: [] for m in lomo_by_method}
     for mid in non_fortuna_ids:
-        r = _evaluate_all_methods(dfl_prepared[mid], tuned_fortuna, cfg, eval_stride=2)
+        r = _evaluate_all_methods(dfl_prepared[mid], tuned_fortuna, cfg, eval_stride=eval_stride)
         for m in non_fortuna_test_by_m:
             non_fortuna_test_by_m[m].append(r[m])
 
@@ -473,7 +508,7 @@ def run_benchmark(config_path: str | Path, norm_root: str | Path, out_dir: str |
     metrica_per_match = []
     metrica_by_method: dict[str, list[dict[str, object]]] = {m: [] for m in lomo_by_method}
     for mid in metrica_ids:
-        res = _evaluate_all_methods(metrica_prepared[mid], dfl_consensus, cfg, eval_stride=2)
+        res = _evaluate_all_methods(metrica_prepared[mid], dfl_consensus, cfg, eval_stride=eval_stride)
         for m in metrica_by_method:
             metrica_by_method[m].append(res[m])
         metrica_per_match.append({"match_id": mid, "metrics": res})
@@ -495,6 +530,71 @@ def run_benchmark(config_path: str | Path, norm_root: str | Path, out_dir: str |
         }
         for m in metrica_by_method
     }
+
+    metrica_paired = {
+        "B2_vs_B3": compute_paired_match_comparisons(
+            metrica_ids, metrica_by_method["B2_windowed_damped_cv"], metrica_by_method["B3_ou_kalman"],
+            method_a="B2_windowed_damped_cv", method_b="B3_ou_kalman",
+        ),
+        "B2_vs_B4_oracle": compute_paired_match_comparisons(
+            metrica_ids, metrica_by_method["B2_windowed_damped_cv"], metrica_by_method[B4_METHOD_ID],
+            method_a="B2_windowed_damped_cv", method_b=B4_METHOD_ID,
+        ),
+        "B3_vs_B4_oracle": compute_paired_match_comparisons(
+            metrica_ids, metrica_by_method["B3_ou_kalman"], metrica_by_method[B4_METHOD_ID],
+            method_a="B3_ou_kalman", method_b=B4_METHOD_ID,
+        ),
+    }
+
+    return {
+        "dfl_lomo_summary": lomo_summary,
+        "dfl_lomo_folds": lomo_folds,
+        "dfl_lomo_paired_comparisons": dfl_paired,
+        "fortuna_grouped_sensitivity": fortuna_sensitivity,
+        "dfl_consensus_objects": dfl_consensus,
+        "metrica_zero_shot_consensus_params": {
+            "B1_last_observed": vars(consensus_b1),
+            "B2_windowed_damped_cv": vars(consensus_b2),
+            "B3_ou_kalman": vars(consensus_b3),
+        },
+        "metrica_zero_shot_summary": metrica_summary,
+        "metrica_zero_shot_per_match": metrica_per_match,
+        "metrica_zero_shot_paired_comparisons": metrica_paired,
+    }
+
+
+def run_benchmark(config_path: str | Path, norm_root: str | Path, out_dir: str | Path) -> dict[str, object]:
+    t0 = time.perf_counter()
+    cfg = json.loads(Path(config_path).read_text(encoding="utf-8"))
+    norm_path = Path(norm_root)
+    out_path = Path(out_dir)
+    out_path.mkdir(parents=True, exist_ok=True)
+    cache_dir = norm_path / "cache_5hz"
+
+    inf_fps = float(cfg["inference_fps"])
+    seed = int(cfg["seed"])
+    policy_id = str(cfg["primary_camera_policy"])
+    drop_cfg = DetectorDropoutConfig(**cfg["detector_dropout"])
+
+    dfl_ids = sorted(cfg["fortuna_dusseldorf_matches"] + cfg["non_fortuna_dfl_matches"])
+    metrica_ids = list(cfg["metrica_zero_shot_matches"])
+
+    print(f"[Week2] Loading 7 DFL + 3 Metrica matches at {inf_fps} Hz (camera at 25 Hz)...", flush=True)
+    dfl_prepared: dict[str, PreparedMatch] = {}
+    for mid in dfl_ids:
+        periods = _load_match_periods(norm_path, "dfl_idsse", mid, inf_fps, cache_dir)
+        dfl_prepared[mid] = PreparedMatch("dfl_idsse", mid, periods, policy_id, drop_cfg, seed)
+        print(f"  [DFL] {mid}: {dfl_prepared[mid].visibility_summary}", flush=True)
+
+    metrica_prepared: dict[str, PreparedMatch] = {}
+    for mid in metrica_ids:
+        periods = _load_match_periods(norm_path, "metrica", mid, inf_fps, cache_dir)
+        metrica_prepared[mid] = PreparedMatch("metrica", mid, periods, policy_id, drop_cfg, seed)
+        print(f"  [Metrica] {mid}: {metrica_prepared[mid].visibility_summary}", flush=True)
+
+    split_out = run_split_protocol(dfl_prepared, metrica_prepared, cfg, eval_stride=2)
+    dfl_consensus = split_out["dfl_consensus_objects"]
+    b4_margin = float(cfg.get("b4_support_margin_m", 5.0))
 
     # 4. Camera policy sensitivity comparison on reference match DFL-MAT-J03WMX (+ legacy rectangular mask comparison)
     print("\n[Week2] Running 4-policy camera sensitivity check on DFL-MAT-J03WMX...", flush=True)
@@ -562,16 +662,14 @@ def run_benchmark(config_path: str | Path, norm_root: str | Path, out_dir: str |
         ),
         "dfl_visibility_summaries": {m: dfl_prepared[m].visibility_summary for m in dfl_ids},
         "metrica_visibility_summaries": {m: metrica_prepared[m].visibility_summary for m in metrica_ids},
-        "dfl_lomo_summary": lomo_summary,
-        "dfl_lomo_folds": lomo_folds,
-        "fortuna_grouped_sensitivity": fortuna_sensitivity,
-        "metrica_zero_shot_consensus_params": {
-            "B1_last_observed": vars(consensus_b1),
-            "B2_windowed_damped_cv": vars(consensus_b2),
-            "B3_ou_kalman": vars(consensus_b3),
-        },
-        "metrica_zero_shot_summary": metrica_summary,
-        "metrica_zero_shot_per_match": metrica_per_match,
+        "dfl_lomo_summary": split_out["dfl_lomo_summary"],
+        "dfl_lomo_folds": split_out["dfl_lomo_folds"],
+        "dfl_lomo_paired_comparisons": split_out["dfl_lomo_paired_comparisons"],
+        "fortuna_grouped_sensitivity": split_out["fortuna_grouped_sensitivity"],
+        "metrica_zero_shot_consensus_params": split_out["metrica_zero_shot_consensus_params"],
+        "metrica_zero_shot_summary": split_out["metrica_zero_shot_summary"],
+        "metrica_zero_shot_per_match": split_out["metrica_zero_shot_per_match"],
+        "metrica_zero_shot_paired_comparisons": split_out["metrica_zero_shot_paired_comparisons"],
         "camera_policy_comparison_j03wmx": policy_comparison,
     }
     write_json(out_path / "week2_benchmark_results.json", report)

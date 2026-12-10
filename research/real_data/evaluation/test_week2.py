@@ -662,14 +662,14 @@ def test_coverage_reporting_separates_overall_conditional_cold_start_and_exceeds
     b4_recs = run_b4_ou_kalman_fov_complement(
         match_id="M", period=1, entity_id="E1", frame_ids=fids, timestamps_s=ts, obs_xy=obs, visibility_categories=cats, camera_states=cams
     )
-    # Build GT lookup with 1 target strictly outside +/-5 m support at frame 5 (x = -7.0 m)
+    # Build GT lookup with composite period keys (period, frame_id, entity_id) and (period, frame_id)
     gt_lookup = {}
     off_recs = []
     for k, rec in enumerate(b4_recs):
         if cats[k] == VIS_CAMERA_EXCLUDED:
-            gt_lookup[(int(fids[k]), "E1")] = np.array([-7.0, 34.0]) if k == 5 else np.array([15.0, 34.0])
+            gt_lookup[(1, int(fids[k]), "E1")] = np.array([-7.0, 34.0]) if k == 5 else np.array([15.0, 34.0])
             off_recs.append(rec)
-    cam_by_fid = {cs.frame_id: cs for cs in cams}
+    cam_by_fid = {(1, cs.frame_id): cs for cs in cams}
 
     res = evaluate_predictions_for_match(off_recs, gt_lookup, cam_by_fid, max_age_s=10.0)[VIS_CAMERA_EXCLUDED]
     assert res["total_eligible_targets"] == 15
