@@ -254,8 +254,13 @@ def test_denominator_reconciliation_validator_covers_all_metric_invariants():
         "explicitly_abstained_all_eligible": 3,
         "infeasible_abstained_targets": 1,
         "infeasible_abstained_targets_all": 2,
-        "fde_natural_end_episodes": 2,
-        "fde_age_window_censored_episodes": 1,
+        "fde_endpoint_classification": {
+            "age_window_censored": 1,
+            "period_or_data_boundary_censored": 1,
+            "gap_terminated_0p5s_rule": 0,
+            "observed_natural_termination": 1,
+            "unknown_or_data_censored": 0,
+        },
         "fde_m": 4.2,
         "step_speed_gt_12mps_rate": 0.0,
         "gaussian_nll_nats": None,
@@ -263,6 +268,10 @@ def test_denominator_reconciliation_validator_covers_all_metric_invariants():
         "hdr_coverage": {"50": 0.6, "80": 0.8, "90": 0.9, "95": 1.0},
         "point_fov_violation_rate": 0.0,
         "sample_fov_violation_rate": 0.0,
+        "outside_pitch_targets": 1,
+        "outside_pitch_rate": round(1 / 11, 4),
+        "out_of_support_targets": 0,
+        "out_of_support_rate": 0.0,
         "metric_denominators": {
             "mde_m": 11,
             "energy_score_m": 11,
@@ -273,6 +282,8 @@ def test_denominator_reconciliation_validator_covers_all_metric_invariants():
             "hdr_coverage": 5,
             "point_fov_violation_rate": 11,
             "sample_fov_violation_rate": 11,
+            "outside_pitch_rate": 11,
+            "out_of_support_rate": 11,
         },
         "kde_subsampling": {"eligible_particle_predictions": 11, "scored_by_kde_hdr": 5},
         "by_horizon": {
@@ -333,15 +344,41 @@ def test_denominator_reconciliation_validator_covers_all_metric_invariants():
     with pytest.raises(ValueError, match="Energy Score denominator"):
         validate_metric_denominators(_mut_denom("energy_score_m", 10))
 
-    # FDE & censoring & step-speed denominators
+    # FDE & endpoint classification & step-speed denominators
     with pytest.raises(ValueError, match="FDE denominator"):
         validate_metric_denominators(_mut_denom("fde_m", 12))
-    with pytest.raises(ValueError, match="FDE censoring partition mismatch"):
-        validate_metric_denominators({**valid_base, "fde_natural_end_episodes": 1})
+    with pytest.raises(ValueError, match="FDE endpoint classification sum"):
+        validate_metric_denominators(
+            {
+                **valid_base,
+                "fde_endpoint_classification": {
+                    **valid_base["fde_endpoint_classification"],
+                    "observed_natural_termination": 0,
+                },
+            }
+        )
+    with pytest.raises(ValueError, match="Missing FDE endpoint classification key"):
+        validate_metric_denominators({**valid_base, "fde_endpoint_classification": {"age_window_censored": 3}})
+    # Step-speed upper-bound sanity check allows strictly smaller recorded count (e.g. 7 <= 11 - 3 = 8)
+    validate_metric_denominators(_mut_denom("step_speed_gt_12mps_rate", 7))
     with pytest.raises(ValueError, match="Step-speed denominator"):
-        validate_metric_denominators(_mut_denom("step_speed_gt_12mps_rate", 9))  # exceeds 11 - 3 = 8
+        validate_metric_denominators(_mut_denom("step_speed_gt_12mps_rate", 9))  # exceeds upper bound 11 - 3 = 8
     with pytest.raises(ValueError, match="Step-speed denominator"):
         validate_metric_denominators({**valid_base, "step_speed_gt_12mps_rate": None})
+
+    # Explicit outside_pitch_rate and out_of_support_rate denominators & bounds
+    with pytest.raises(ValueError, match="outside_pitch_rate denominator"):
+        validate_metric_denominators(_mut_denom("outside_pitch_rate", 10))
+    with pytest.raises(ValueError, match="outside_pitch_rate denominator"):
+        validate_metric_denominators({**valid_base, "outside_pitch_rate": None})
+    with pytest.raises(ValueError, match="outside_pitch_targets"):
+        validate_metric_denominators({**valid_base, "outside_pitch_targets": 12})
+    with pytest.raises(ValueError, match="out_of_support_rate denominator"):
+        validate_metric_denominators(_mut_denom("out_of_support_rate", 10))
+    with pytest.raises(ValueError, match="out_of_support_targets"):
+        validate_metric_denominators({**valid_base, "out_of_support_targets": 12})
+    with pytest.raises(ValueError, match="out_of_support_rate .* inconsistent"):
+        validate_metric_denominators({**valid_base, "out_of_support_targets": 2, "out_of_support_rate": 0.0})
 
     # Gaussian NLL, KDE NLL, and HDR coverage consistency
     with pytest.raises(ValueError, match="Distribution partition mismatch"):
@@ -571,7 +608,7 @@ def test_particle_energy_score_and_kde_do_not_truncate_ordered_tail():
 # ---- Week 3 QA Closure: FDE Censoring, Gaps, Period Boundaries, Aggregate Denominators & KDE Grid ----
 
 def test_fde_and_step_speed_natural_censored_gap_period_and_denominators():
-    """Verify 0.5 s episode-gap / step-speed semantics and exact natural vs. age-window-censored FDE counts."""
+    """Verify 0.5 s gap/step-speed semantics and all 5 FDE endpoint categories (never inferring natural from absence)."""
     assert EPISODE_GAP_THRESHOLD_S == pytest.approx(0.5)
     assert STEP_SPEED_MAX_DT_S == pytest.approx(0.5)
 
@@ -596,34 +633,83 @@ def test_fde_and_step_speed_natural_censored_gap_period_and_denominators():
             )
         )
 
-    # Episode 1 (P1, E1): natural end within 10 s window at ts=0.4 (2 frames, 1 step dt=0.4 <= 0.5, err at end = 1.0 m)
+    # 1) Observed natural termination (P1, E1): re-enters FOV at ts=0.6 in timeline (err at end = 1.0 m)
     _add(1, 0, 0.0, 0.4, "E1", pred_x=10.0, gt_x=10.0)
-    _add(1, 2, 0.4, 0.8, "E1", pred_x=11.0, gt_x=12.0)  # speed = 1.0 / 0.4 = 2.5 m/s <= 12
+    _add(1, 2, 0.4, 0.8, "E1", pred_x=11.0, gt_x=12.0)  # speed = 2.5 m/s <= 12
 
-    # Missing scored sample gap: next P1 E1 frame is at ts=1.2 (dt=0.8 > 0.5) -> splits into Episode 2!
-    # Episode 2 (P1, E1): continues past 10 s age window! Last in-window frame at ts=1.6 (age=10.0, err=3.0 m),
-    # followed by ts=2.0 (age=10.4 > 10.0, dt=0.4 <= 0.5) -> right-censored at age window!
-    _add(1, 6, 1.2, 9.6, "E1", pred_x=20.0, gt_x=20.0)   # jump from 11->20 across 0.8s gap must NOT enter step_speeds!
-    _add(1, 8, 1.6, 10.0, "E1", pred_x=26.0, gt_x=29.0)  # speed = 6.0 / 0.4 = 15.0 m/s > 12! End err = 3.0 m (censored)
-    _add(1, 10, 2.0, 10.4, "E1", pred_x=27.0, gt_x=30.0)  # exceeds max_age_s=10.0
+    # 2) Gap-terminated under 0.5 s rule (P1, E1): ts=1.2 followed by missing data gap > 0.5 s until ts=2.0 (err=2.0 m)
+    _add(1, 6, 1.2, 2.0, "E1", pred_x=15.0, gt_x=17.0)
 
-    # Episode 3 (P2, E1): period boundary reusing fid=0,2 and ts=0.0,0.4 -> natural end at ts=0.4 (err=5.0 m)
+    # 3) Age-window-censored (P1, E1): ts=2.0 (age=9.6), ts=2.4 (age=10.0, err=3.0 m), ts=2.8 (age=10.4 > 10.0)
+    _add(1, 10, 2.0, 9.6, "E1", pred_x=20.0, gt_x=20.0)
+    _add(1, 12, 2.4, 10.0, "E1", pred_x=26.0, gt_x=29.0)  # speed = 15.0 m/s > 12!
+    _add(1, 14, 2.8, 10.4, "E1", pred_x=27.0, gt_x=30.0)  # exceeds max_age_s=10.0
+
+    # 4) Entity ground-truth stint end before period end (P1, E2): substituted out at ts=0.4 while period ends at ts=10.0 (err=4.0 m)
+    _add(1, 0, 0.0, 0.4, "E2", pred_x=25.0, gt_x=25.0)
+    _add(1, 2, 0.4, 0.8, "E2", pred_x=26.0, gt_x=30.0)
+
+    # 5) Period-end boundary (P2, E1): period ends at ts=0.4 reusing fid=0,2 (err=5.0 m)
     _add(2, 0, 0.0, 0.4, "E1", pred_x=30.0, gt_x=30.0)
-    _add(2, 2, 0.4, 0.8, "E1", pred_x=31.0, gt_x=36.0)  # speed = 1.0 / 0.4 = 2.5 m/s <= 12, End err = 5.0 m (natural)
+    _add(2, 2, 0.4, 0.8, "E1", pred_x=31.0, gt_x=36.0)
 
-    res = evaluate_predictions_for_match(records, gt_lookup, cam_lookup, max_age_s=10.0)[VIS_CAMERA_EXCLUDED]
+    # Supply full timelines for P1/E1, P1/E2, P2/E1
+    timelines = {
+        (1, "E1"): (
+            np.array([0.0, 0.2, 0.4, 0.6, 1.2, 2.0, 2.4, 2.8], dtype=np.float64),
+            np.array([
+                VIS_CAMERA_EXCLUDED, VIS_CAMERA_EXCLUDED, VIS_CAMERA_EXCLUDED, VIS_VISIBLE_DETECTED,
+                VIS_CAMERA_EXCLUDED, VIS_CAMERA_EXCLUDED, VIS_CAMERA_EXCLUDED, VIS_CAMERA_EXCLUDED,
+            ], dtype=object),
+            np.ones(8, dtype=bool),
+            10.0,  # period 1 ends at 10.0 s
+        ),
+        (1, "E2"): (
+            np.array([0.0, 0.2, 0.4], dtype=np.float64),
+            np.array([VIS_CAMERA_EXCLUDED, VIS_CAMERA_EXCLUDED, VIS_CAMERA_EXCLUDED], dtype=object),
+            np.ones(3, dtype=bool),
+            10.0,  # stint ends at 0.4 s well before period end 10.0 s
+        ),
+        (2, "E1"): (
+            np.array([0.0, 0.2, 0.4], dtype=np.float64),
+            np.array([VIS_CAMERA_EXCLUDED, VIS_CAMERA_EXCLUDED, VIS_CAMERA_EXCLUDED], dtype=object),
+            np.ones(3, dtype=bool),
+            0.4,  # period 2 ends at 0.4 s
+        ),
+    }
+
+    res = evaluate_predictions_for_match(
+        records, gt_lookup, cam_lookup, max_age_s=10.0, entity_timelines=timelines
+    )[VIS_CAMERA_EXCLUDED]
     assert res["fde_episode_semantics"] == "within_age_window_censored_episode_end"
     assert res["episode_gap_threshold_s"] == pytest.approx(0.5)
     assert res["step_speed_max_dt_s"] == pytest.approx(0.5)
-    assert res["within_age_window_targets"] == 6
+    assert res["within_age_window_targets"] == 9
     assert res["exceeds_age_window_targets"] == 1
-    assert res["metric_denominators"]["fde_m"] == 3
-    assert res["fde_natural_end_episodes"] == 2
-    assert res["fde_age_window_censored_episodes"] == 1
-    assert res["fde_m"] == pytest.approx((1.0 + 3.0 + 5.0) / 3.0, abs=1e-4)
-    # Exactly 3 adjacent within-window steps (one per episode; gap 0.8 s and period boundary excluded): 1 of 3 > 12 m/s
-    assert res["metric_denominators"]["step_speed_gt_12mps_rate"] == 3
-    assert res["step_speed_gt_12mps_rate"] == pytest.approx(1.0 / 3.0, abs=1e-4)
+    assert res["metric_denominators"]["fde_m"] == 5
+    assert res["metric_denominators"]["outside_pitch_rate"] == 9
+    assert res["metric_denominators"]["out_of_support_rate"] == 9
+    assert res["fde_m"] == pytest.approx((1.0 + 2.0 + 3.0 + 4.0 + 5.0) / 5.0, abs=1e-4)
+    ep = res["fde_endpoint_classification"]
+    assert ep["observed_natural_termination"] == 1
+    assert ep["gap_terminated_0p5s_rule"] == 1
+    assert ep["age_window_censored"] == 1
+    assert ep["period_or_data_boundary_censored"] == 2  # 1 stint end + 1 period end
+    assert ep["unknown_or_data_censored"] == 0
+    assert sum(ep.values()) == res["metric_denominators"]["fde_m"]
+    # 4 adjacent within-window steps across the 5 episodes (1 of 4 > 12 m/s)
+    assert res["metric_denominators"]["step_speed_gt_12mps_rate"] == 4
+    assert res["step_speed_gt_12mps_rate"] == pytest.approx(1.0 / 4.0, abs=1e-4)
+
+    # Without external timelines, evaluator MUST NEVER infer observed_natural_termination from absence of later records:
+    res_no_tl = evaluate_predictions_for_match(records, gt_lookup, cam_lookup, max_age_s=10.0)[VIS_CAMERA_EXCLUDED]
+    assert res_no_tl["fde_m"] == pytest.approx(res["fde_m"], abs=1e-6)  # numerical FDE identical!
+    ep_no_tl = res_no_tl["fde_endpoint_classification"]
+    assert ep_no_tl["observed_natural_termination"] == 0
+    assert ep_no_tl["age_window_censored"] == 1
+    assert ep_no_tl["gap_terminated_0p5s_rule"] == 2  # P1/E1 ts=0.4 and ts=1.2 have later scored P1/E1 records > 0.5 s away
+    assert ep_no_tl["unknown_or_data_censored"] == 2   # P1/E2 ts=0.4 and P2/E1 ts=0.4 have no timeline -> unknown, NOT natural!
+    assert sum(ep_no_tl.values()) == res_no_tl["metric_denominators"]["fde_m"]
 
 
 def test_aggregate_match_metrics_reports_hdr_kde_denominators_and_keeps_macro_means():

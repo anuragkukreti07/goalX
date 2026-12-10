@@ -55,6 +55,13 @@ DEFAULT_AGE_BANDS: tuple[tuple[str, float, float], ...] = (
 # and restricts step-speed transitions strictly to adjacent scored steps (0 < dt <= 0.50 s).
 EPISODE_GAP_THRESHOLD_S: float = 0.5
 STEP_SPEED_MAX_DT_S: float = 0.5
+FDE_ENDPOINT_CATEGORIES: tuple[str, ...] = (
+    "age_window_censored",
+    "period_or_data_boundary_censored",
+    "gap_terminated_0p5s_rule",
+    "observed_natural_termination",
+    "unknown_or_data_censored",
+)
 
 
 def gaussian_nll_2d(y: np.ndarray, mean: np.ndarray, cov: np.ndarray) -> float:
@@ -405,33 +412,83 @@ def validate_metric_denominators(cat_report: dict[str, object]) -> None:
         if int(denoms.get("energy_score_m", -1)) != pred_win:
             raise ValueError(f"Energy Score denominator ({denoms.get('energy_score_m')}) != predicted_targets_within_age_window ({pred_win})")
 
-        # FDE denominator & censoring partition
+        # FDE denominator & endpoint-censoring classification partition
         if "fde_m" in denoms:
             fde_d = int(denoms["fde_m"])
             if fde_d < 0 or fde_d > pred_win:
                 raise ValueError(f"FDE denominator ({fde_d}) outside [0, {pred_win}]")
             if "fde_m" in cat_report and (fde_d == 0) != (cat_report["fde_m"] is None):
                 raise ValueError(f"FDE denominator ({fde_d}) inconsistent with fde_m={cat_report['fde_m']}")
-            if "fde_natural_end_episodes" in cat_report and "fde_age_window_censored_episodes" in cat_report:
-                nat_ep = int(cat_report["fde_natural_end_episodes"])
-                cen_ep = int(cat_report["fde_age_window_censored_episodes"])
-                if nat_ep < 0 or cen_ep < 0 or (nat_ep + cen_ep) != fde_d:
+            ep_cls = cat_report.get("fde_endpoint_classification")
+            if isinstance(ep_cls, dict):
+                ep_sum = 0
+                for k in FDE_ENDPOINT_CATEGORIES:
+                    if k not in ep_cls:
+                        raise ValueError(f"Missing FDE endpoint classification key: {k}")
+                    v = int(ep_cls[k])
+                    if v < 0:
+                        raise ValueError(f"Negative FDE endpoint classification count for {k}: {v}")
+                    ep_sum += v
+                if ep_sum != fde_d:
                     raise ValueError(
-                        f"FDE censoring partition mismatch: natural({nat_ep}) + censored({cen_ep}) != fde_m denom ({fde_d})"
+                        f"FDE endpoint classification sum ({ep_sum}) != fde_m denominator ({fde_d})"
                     )
 
-        # Step-speed denominator: each within-window scored point is either an episode end or preceded by a step
+        # Step-speed denominator: preserve exact recorded transition count; `pred_win - fde_m` is a
+        # necessary upper-bound sanity check (not an exact reconstruction, since transitions also require
+        # 0 < dt <= STEP_SPEED_MAX_DT_S and non-null adjacent means).
         if "step_speed_gt_12mps_rate" in denoms:
             spd_d = int(denoms["step_speed_gt_12mps_rate"])
             fde_d = int(denoms.get("fde_m", 0))
             if spd_d < 0 or spd_d > max(0, pred_win - fde_d):
                 raise ValueError(
-                    f"Step-speed denominator ({spd_d}) exceeds max possible transitions pred_win - fde_m ({max(0, pred_win - fde_d)})"
+                    f"Step-speed denominator ({spd_d}) exceeds upper-bound sanity limit pred_win - fde_m ({max(0, pred_win - fde_d)})"
                 )
             if "step_speed_gt_12mps_rate" in cat_report and (spd_d == 0) != (cat_report["step_speed_gt_12mps_rate"] is None):
                 raise ValueError(
                     f"Step-speed denominator ({spd_d}) inconsistent with step_speed_gt_12mps_rate={cat_report['step_speed_gt_12mps_rate']}"
                 )
+
+        # Explicit rate denominators for outside_pitch_rate and out_of_support_rate
+        if "outside_pitch_rate" in denoms:
+            op_d = int(denoms["outside_pitch_rate"])
+            if op_d != pred_win:
+                raise ValueError(
+                    f"outside_pitch_rate denominator ({op_d}) != predicted_targets_within_age_window ({pred_win})"
+                )
+            if "outside_pitch_rate" in cat_report:
+                op_r = cat_report["outside_pitch_rate"]
+                if (op_d == 0) != (op_r is None):
+                    raise ValueError(f"outside_pitch_rate denominator ({op_d}) inconsistent with outside_pitch_rate={op_r}")
+                if op_r is not None and not (0.0 <= float(op_r) <= 1.0):
+                    raise ValueError(f"outside_pitch_rate ({op_r}) outside [0, 1]")
+            if "outside_pitch_targets" in cat_report:
+                op_c = int(cat_report["outside_pitch_targets"])
+                if op_c < 0 or op_c > pred_win:
+                    raise ValueError(f"outside_pitch_targets ({op_c}) outside [0, {pred_win}]")
+
+        if "out_of_support_rate" in denoms:
+            oos_d = int(denoms["out_of_support_rate"])
+            if oos_d != pred_win:
+                raise ValueError(
+                    f"out_of_support_rate denominator ({oos_d}) != predicted_targets_within_age_window ({pred_win})"
+                )
+            if "out_of_support_targets" in cat_report:
+                oos_c = int(cat_report["out_of_support_targets"])
+                if oos_c < 0 or oos_c > pred_win:
+                    raise ValueError(f"out_of_support_targets ({oos_c}) outside [0, {pred_win}]")
+                if "out_of_support_rate" in cat_report:
+                    oos_r = cat_report["out_of_support_rate"]
+                    if oos_d == 0:
+                        if oos_r not in (None, 0.0):
+                            raise ValueError(f"out_of_support_rate ({oos_r}) must be 0.0 or None when denominator is 0")
+                    else:
+                        if oos_r is None or not (0.0 <= float(oos_r) <= 1.0):
+                            raise ValueError(f"out_of_support_rate ({oos_r}) invalid for denominator {oos_d}")
+                        if abs(float(oos_r) - (oos_c / oos_d)) > 1e-5:
+                            raise ValueError(
+                                f"out_of_support_rate ({oos_r}) inconsistent with out_of_support_targets/denom ({oos_c}/{oos_d})"
+                            )
 
         # Gaussian & KDE NLL denominators
         if "gaussian_nll_nats" in denoms:
@@ -574,14 +631,87 @@ def evaluate_predictions_for_match(
     kde_selection_method: str = "systematic_stride",
     kde_selection_seed: int | None = None,
     kde_grid_step_m: float = 2.5,
+    entity_timelines: dict[tuple[int, str], tuple[np.ndarray, np.ndarray, np.ndarray, float]] | None = None,
 ) -> dict[str, object]:
     """Compute comprehensive Week 2/3 metrics for one match using explicit period-scoped composite keys.
 
     Keys:
       - `gt_xy_lookup`: `(period, frame_id, entity_id)` -> `(2,)` array
       - `camera_by_frame`: `(period, frame_id)` -> `CameraFrameState`
+      - `entity_timelines` (optional): `(period, entity_id)` -> `(timestamps_s, visibility_categories, gt_available, period_end_timestamp_s)`
+        used strictly to classify FDE endpoints without ever inferring natural termination from absence of a later record.
     """
     rng = np.random.default_rng(rng_seed)
+
+    # Index all passed records by (period, entity_id) so observed cross-category transitions can be detected
+    # even when `entity_timelines` is not supplied.
+    other_cat_ts_by_pe: dict[tuple[int, str], list[tuple[float, str]]] = {}
+    for r_all in records:
+        other_cat_ts_by_pe.setdefault((r_all.period, r_all.entity_id), []).append(
+            (float(r_all.timestamp_s), str(r_all.visibility_category))
+        )
+    for k_pe in other_cat_ts_by_pe:
+        other_cat_ts_by_pe[k_pe].sort(key=lambda pair: pair[0])
+
+    def _classify_fde_endpoint(
+        pe_key: tuple[int, str],
+        t_cur: float,
+        category_label: str,
+        exc_arr: np.ndarray | None,
+        has_later_scored_item: bool,
+    ) -> str:
+        # 1. Age-window censoring: same-category eligible record continues within <= 0.5 s at age > max_age_s
+        if exc_arr is not None and len(exc_arr) > 0:
+            pos = int(np.searchsorted(exc_arr, t_cur, side="right"))
+            if pos < len(exc_arr) and (exc_arr[pos] - t_cur) <= (EPISODE_GAP_THRESHOLD_S + 1e-9):
+                return "age_window_censored"
+
+        # 2. Full entity timeline available: check subsequent evidence strictly within (0, 0.5] s
+        if entity_timelines is not None and pe_key in entity_timelines:
+            tl_ts, tl_cats, tl_gt, period_end_ts = entity_timelines[pe_key]
+            idx_tl = int(np.searchsorted(tl_ts, t_cur - 1e-9, side="left"))
+            if idx_tl < len(tl_ts) and abs(float(tl_ts[idx_tl]) - t_cur) <= 1e-5:
+                next_within = [
+                    k
+                    for k in range(idx_tl + 1, len(tl_ts))
+                    if 0.0 < (float(tl_ts[k]) - t_cur) <= (EPISODE_GAP_THRESHOLD_S + 1e-9)
+                ]
+                if any(
+                    bool(tl_gt[k])
+                    and str(tl_cats[k]) != category_label
+                    and str(tl_cats[k]) != "unknown_or_unavailable"
+                    for k in next_within
+                ):
+                    return "observed_natural_termination"
+                if (
+                    idx_tl >= len(tl_ts) - 1
+                    or (not next_within and (float(period_end_ts) - t_cur) <= (EPISODE_GAP_THRESHOLD_S + 1e-9))
+                    or any((not bool(tl_gt[k])) or str(tl_cats[k]) == "unknown_or_unavailable" for k in next_within)
+                    or idx_tl == len(tl_ts) - 2
+                ):
+                    return "period_or_data_boundary_censored"
+                if not next_within:
+                    return "gap_terminated_0p5s_rule"
+                if has_later_scored_item:
+                    return "gap_terminated_0p5s_rule"
+                return "unknown_or_data_censored"
+
+        # 3. No external timeline: check if passed `records` directly observed a valid category transition within <= 0.5 s
+        pe_all = other_cat_ts_by_pe.get(pe_key, [])
+        for ts_other, cat_other in pe_all:
+            dt_o = ts_other - t_cur
+            if 0.0 < dt_o <= (EPISODE_GAP_THRESHOLD_S + 1e-9):
+                if cat_other != category_label and cat_other != "unknown_or_unavailable":
+                    return "observed_natural_termination"
+            elif dt_o > EPISODE_GAP_THRESHOLD_S + 1e-9:
+                break
+
+        # 4. Operational > 0.5 s gap between consecutive scored same-category items
+        if has_later_scored_item:
+            return "gap_terminated_0p5s_rule"
+
+        # 5. Never infer natural termination from the absence of a later record
+        return "unknown_or_data_censored"
 
     def _eval_subset(subset: list[PredictionRecord], category_label: str) -> dict[str, object]:
         total_eligible = len(subset)
@@ -643,8 +773,7 @@ def evaluate_predictions_for_match(
                 "fde_episode_semantics": "within_age_window_censored_episode_end",
                 "episode_gap_threshold_s": EPISODE_GAP_THRESHOLD_S,
                 "step_speed_max_dt_s": STEP_SPEED_MAX_DT_S,
-                "fde_natural_end_episodes": 0,
-                "fde_age_window_censored_episodes": 0,
+                "fde_endpoint_classification": {k: 0 for k in FDE_ENDPOINT_CATEGORIES},
                 "hdr_construction": "none",
                 "kde_subsampling": {
                     "eligible_particle_predictions": 0,
@@ -664,7 +793,10 @@ def evaluate_predictions_for_match(
                     "hdr_coverage": 0,
                     "point_fov_violation_rate": 0,
                     "sample_fov_violation_rate": 0,
+                    "outside_pitch_rate": 0,
+                    "out_of_support_rate": 0,
                 },
+                "outside_pitch_targets": 0,
                 "out_of_support_targets": 0,
                 "out_of_support_rate": 0.0,
                 "mde_m": None,
@@ -869,8 +1001,7 @@ def evaluate_predictions_for_match(
 
         # Compute within-window (age-window-censored) episode FDE and adjacent-step speeds strictly within (period, entity_id)
         fdes: list[float] = []
-        fde_natural_ends = 0
-        fde_censored_ends = 0
+        fde_ep_counts: dict[str, int] = {k: 0 for k in FDE_ENDPOINT_CATEGORIES}
         step_speeds: list[float] = []
         if compute_hdr_and_kde:
             exceeds_ts_by_pe: dict[tuple[int, str], np.ndarray] = {}
@@ -885,20 +1016,20 @@ def evaluate_predictions_for_match(
                 items.sort(key=lambda pair: (pair[0].timestamp_s, pair[0].frame_id))
                 exc_arr = exceeds_ts_by_pe.get(pe_key)
                 for idx, (rec, err) in enumerate(items):
-                    is_end = (idx == len(items) - 1) or (
+                    has_later = idx < len(items) - 1
+                    is_end = (not has_later) or (
                         (items[idx + 1][0].timestamp_s - rec.timestamp_s) > EPISODE_GAP_THRESHOLD_S
                     )
                     if is_end:
                         fdes.append(err)
-                        is_age_censored = False
-                        if exc_arr is not None and len(exc_arr) > 0:
-                            pos = int(np.searchsorted(exc_arr, rec.timestamp_s, side="right"))
-                            if pos < len(exc_arr) and (exc_arr[pos] - rec.timestamp_s) <= (EPISODE_GAP_THRESHOLD_S + 1e-9):
-                                is_age_censored = True
-                        if is_age_censored:
-                            fde_censored_ends += 1
-                        else:
-                            fde_natural_ends += 1
+                        ep_cls = _classify_fde_endpoint(
+                            pe_key,
+                            float(rec.timestamp_s),
+                            category_label,
+                            exc_arr,
+                            has_later,
+                        )
+                        fde_ep_counts[ep_cls] += 1
                     if idx > 0:
                         prev_rec = items[idx - 1][0]
                         dt = rec.timestamp_s - prev_rec.timestamp_s
@@ -970,8 +1101,7 @@ def evaluate_predictions_for_match(
             "fde_episode_semantics": "within_age_window_censored_episode_end",
             "episode_gap_threshold_s": EPISODE_GAP_THRESHOLD_S,
             "step_speed_max_dt_s": STEP_SPEED_MAX_DT_S,
-            "fde_natural_end_episodes": fde_natural_ends,
-            "fde_age_window_censored_episodes": fde_censored_ends,
+            "fde_endpoint_classification": fde_ep_counts,
             "hdr_construction": hdr_construction,
             "kde_subsampling": {
                 "eligible_particle_predictions": len(part_indices),
@@ -991,7 +1121,10 @@ def evaluate_predictions_for_match(
                 "hdr_coverage": len(hdr_cov_acc["90"]),
                 "point_fov_violation_rate": n_pred if (category_label == VIS_CAMERA_EXCLUDED and compute_hdr_and_kde) else 0,
                 "sample_fov_violation_rate": len(sample_fov_viol_rates),
+                "outside_pitch_rate": n_pred,
+                "out_of_support_rate": n_pred,
             },
+            "outside_pitch_targets": outside_pitch,
             "out_of_support_targets": out_of_support_count,
             "out_of_support_rate": round(out_of_support_count / n_pred, 6),
             "mde_m": round(float(np.mean(errs)), 4),
@@ -1048,14 +1181,17 @@ def aggregate_match_metrics(match_reports: list[dict[str, object]], category: st
         "explicitly_abstained_all_eligible",
         "infeasible_abstained_targets",
         "infeasible_abstained_targets_all",
+        "outside_pitch_targets",
         "out_of_support_targets",
-        "fde_natural_end_episodes",
-        "fde_age_window_censored_episodes",
     ]
     out: dict[str, object] = {"match_count": len(match_reports)}
     out["total_counts_across_matches"] = {
         ck: int(sum(int(m[category].get(ck, 0) or 0) for m in match_reports))
         for ck in count_keys
+    }
+    out["fde_endpoint_classification_totals"] = {
+        ek: int(sum(int(m[category].get("fde_endpoint_classification", {}).get(ek, 0) or 0) for m in match_reports))
+        for ek in FDE_ENDPOINT_CATEGORIES
     }
     # Aggregate KDE subsampling denominators transparently
     kde_elig_sum = int(sum(int(m[category].get("kde_subsampling", {}).get("eligible_particle_predictions", 0) or 0) for m in match_reports))

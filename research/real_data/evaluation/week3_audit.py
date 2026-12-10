@@ -50,6 +50,32 @@ from visibility.visibility_sim import (
 )
 
 
+def _build_entity_timelines(
+    prep: PreparedMatch,
+    *,
+    periods_subset: list[int] | None = None,
+) -> dict[tuple[int, str], tuple[np.ndarray, np.ndarray, np.ndarray, float]]:
+    """Build per-(period, entity_id) full 5 Hz timelines for FDE endpoint-censoring classification."""
+    timelines: dict[tuple[int, str], tuple[np.ndarray, np.ndarray, np.ndarray, float]] = {}
+    for pdata in prep.periods:
+        if periods_subset is not None and pdata.period not in periods_subset:
+            continue
+        cats = prep.categories_by_period[pdata.period]
+        p_end_ts = float(pdata.timestamps_s[-1])
+        for i in range(len(pdata.entity_ids)):
+            avail_idx = np.flatnonzero(pdata.gt_available[:, i])
+            if len(avail_idx) < 5:
+                continue
+            s_i, e_i = int(avail_idx[0]), int(avail_idx[-1]) + 1
+            timelines[(pdata.period, pdata.entity_ids[i])] = (
+                pdata.timestamps_s[s_i:e_i],
+                cats[s_i:e_i, i],
+                pdata.gt_available[s_i:e_i, i],
+                p_end_ts,
+            )
+    return timelines
+
+
 def _collect_match_predictions(
     prep: PreparedMatch,
     method: str,
@@ -264,11 +290,13 @@ def run_week3_audit(
 
     for mid in dfl_ids:
         pm = dfl_prep[mid]
+        tl_map = _build_entity_timelines(pm)
         for m in methods:
             recs, gt_l, cam_l = _collect_match_predictions(pm, m, locked_lomo_params[mid].get(m), eval_stride=2)
             for c in age_cutoffs:
                 r = evaluate_predictions_for_match(
-                    recs, gt_l, cam_l, horizons_s=horizons, horizon_tol_s=htol, max_age_s=c, compute_hdr_and_kde=True
+                    recs, gt_l, cam_l, horizons_s=horizons, horizon_tol_s=htol, max_age_s=c,
+                    compute_hdr_and_kde=True, entity_timelines=tl_map,
                 )
                 dfl_by_cutoff[str(c)][m].append(r)
                 if c == 10.0:
@@ -284,11 +312,13 @@ def run_week3_audit(
 
     for mid in metrica_ids:
         pm = met_prep[mid]
+        tl_map = _build_entity_timelines(pm)
         for m in methods:
             recs, gt_l, cam_l = _collect_match_predictions(pm, m, locked_consensus.get(m), eval_stride=2)
             for c in age_cutoffs:
                 r = evaluate_predictions_for_match(
-                    recs, gt_l, cam_l, horizons_s=horizons, horizon_tol_s=htol, max_age_s=c, compute_hdr_and_kde=True
+                    recs, gt_l, cam_l, horizons_s=horizons, horizon_tol_s=htol, max_age_s=c,
+                    compute_hdr_and_kde=True, entity_timelines=tl_map,
                 )
                 met_by_cutoff[str(c)][m].append(r)
                 if c == 10.0:

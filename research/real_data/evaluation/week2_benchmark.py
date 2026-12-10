@@ -138,6 +138,7 @@ def _evaluate_method_on_match(
     all_records = []
     gt_lookup: dict[tuple[int, int, str], np.ndarray] = {}
     cam_lookup: dict[tuple[int, int], CameraFrameState] = {}
+    entity_timelines: dict[tuple[int, str], tuple[np.ndarray, np.ndarray, np.ndarray, float]] = {}
     b4_path_counts: dict[str, int] = {
         "importance_sampling": 0,
         "deterministic_grid_fallback": 0,
@@ -166,6 +167,7 @@ def _evaluate_method_on_match(
             gt_xy = pdata.positions_xy[s_i:e_i, i]
             gt_av = pdata.gt_available[s_i:e_i, i]
             c_slice = cam_sub[s_i:e_i]
+            entity_timelines[(pdata.period, eid)] = (ts, v_cats, gt_av, float(pdata.timestamps_s[-1]))
 
             eval_mask = np.zeros(len(fids), dtype=bool)
             eval_mask[::eval_stride] = True
@@ -226,6 +228,7 @@ def _evaluate_method_on_match(
         horizon_tol_s=horizon_tol_s,
         max_age_s=max_age_s,
         compute_hdr_and_kde=compute_hdr_and_kde,
+        entity_timelines=entity_timelines,
     )
     if method == B4_METHOD_ID:
         res[VIS_CAMERA_EXCLUDED]["b4_sampling_path_counts"] = dict(b4_path_counts)
