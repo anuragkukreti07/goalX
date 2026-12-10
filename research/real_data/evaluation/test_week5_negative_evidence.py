@@ -21,8 +21,10 @@ from visibility.camera import ProjectiveCamera
 from visibility.camera_uncertainty import (
     CAMERA_NOISE_PRESETS,
     EstimatedCameraObservation,
+    block_permute_estimated_cameras_for_control,
     camera_inclusion_probability,
     permute_estimated_cameras_for_control,
+    shift_estimated_cameras_for_control,
     simulate_estimated_camera_observations,
 )
 from visibility.policies import DEFAULT_CAMERA_POLICIES, simulate_camera_trajectory
@@ -209,3 +211,87 @@ def test_non_oracle_category_invariance_and_shuffled_camera_control():
     assert [c.frame_id for c in shuf] == [c.frame_id for c in est]
     assert [c.timestamp_s for c in shuf] == [c.timestamp_s for c in est]
     assert any(abs(a.est_aim_x_m - b.est_aim_x_m) > 1.0 for a, b in zip(est, shuf))
+
+
+def test_temporally_smooth_camera_controls_preserve_marginal_and_smoothness():
+    """Circular-shift and block-permutation controls preserve timestamps, marginal geometry, and smoothness while misaligning state."""
+    n = 120
+    fids = np.arange(n, dtype=np.int64)
+    ts = fids * 0.2
+    # Realistic smooth back-and-forth sweep across the pitch
+    ball_xy = np.column_stack([52.5 + 38.0 * np.sin(2.0 * np.pi * ts / 24.0), 34.0 + 15.0 * np.cos(2.0 * np.pi * ts / 18.0)])
+    cams = simulate_camera_trajectory(fids, ts, ball_xy, np.ones(n, dtype=bool), DEFAULT_CAMERA_POLICIES["medium_broadcast"], seed=42)
+    est = simulate_estimated_camera_observations(cams, CAMERA_NOISE_PRESETS["realistic_primary"], seed=5001)
+
+    shifted = shift_estimated_cameras_for_control(est, shift_steps=40)
+    blocked = block_permute_estimated_cameras_for_control(est, block_steps=20, seed=202652)
+    full_shuf = permute_estimated_cameras_for_control(est, seed=202650)
+
+    orig_multiset = sorted((round(c.est_aim_x_m, 9), round(c.est_aim_y_m, 9), round(c.est_hfov_deg, 9)) for c in est)
+    for ctrl in (shifted, blocked, full_shuf):
+        assert [c.frame_id for c in ctrl] == [c.frame_id for c in est]
+        assert [c.timestamp_s for c in ctrl] == [c.timestamp_s for c in est]
+        ctrl_multiset = sorted((round(c.est_aim_x_m, 9), round(c.est_aim_y_m, 9), round(c.est_hfov_deg, 9)) for c in ctrl)
+        assert ctrl_multiset == orig_multiset
+
+    def _mean_step_jump(seq):
+        return float(np.mean([abs(seq[i + 1].est_aim_x_m - seq[i].est_aim_x_m) for i in range(len(seq) - 1)]))
+
+    def _mean_misalignment(seq_a, seq_b):
+        return float(np.mean([abs(a.est_aim_x_m - b.est_aim_x_m) for a, b in zip(seq_a, seq_b)]))
+
+    jump_orig = _mean_step_jump(est)
+    jump_shift = _mean_step_jump(shifted)
+    jump_block = _mean_step_jump(blocked)
+    jump_full = _mean_step_jump(full_shuf)
+
+    # Smooth controls retain step-to-step smoothness far better than full frame-wise permutation
+    assert jump_shift < 3.0 * jump_orig + 0.5
+    assert jump_block < 0.35 * jump_full
+    assert jump_shift < 0.25 * jump_full
+    # Both genuinely break temporal alignment with the current pitch state
+    assert _mean_misalignment(est, shifted) > 10.0
+    assert _mean_misalignment(est, blocked) > 10.0
+
+
+def test_gauss_hermite_numerical_convergence_boundary_and_anisotropic():
+    """9x9 vs 17x17 Gauss-Hermite quadrature must closely agree on Z_t, moments, NLL, and Energy Score."""
+    cam = ProjectiveCamera(aim_x_m=52.5, aim_y_m=34.0, hfov_deg=42.0)
+    H = cam.homography_pitch_to_img()
+    poly = cam.visible_ground_polygon(clip_to_pitch=False)
+    est = EstimatedCameraObservation(
+        frame_id=0, timestamp_s=0.0, preset_id="realistic_primary", est_aim_x_m=52.5, est_aim_y_m=34.0,
+        est_hfov_deg=42.0, est_roll_deg=0.0, est_homography_pitch_to_img=H,
+        est_unclipped_polygon_pitch=poly, boundary_sigma_u=0.09, boundary_sigma_v=0.09,
+        is_exact_camera_oracle=False,
+    )
+    edge_pt, _ = cam.project_img_to_pitch(np.array([1.0, 0.0]))
+    theta = np.deg2rad(35.0)
+    R = np.array([[np.cos(theta), -np.sin(theta)], [np.sin(theta), np.cos(theta)]])
+    aniso_cov = R @ np.diag([144.0, 9.0]) @ R.T
+
+    cases = [
+        (edge_pt, np.diag([36.0, 25.0]), edge_pt + np.array([4.0, -2.0])),
+        (edge_pt + np.array([-3.0, 2.0]), aniso_cov, edge_pt + np.array([6.0, 3.0])),
+    ]
+    for mu, cov, y in cases:
+        o9 = update_single_gaussian_with_negative_evidence(
+            mu, cov, est, NegativeEvidenceConfig(p_det=0.92, strength=1.0, quadrature_order=9, hdr_grid_n=25), y_eval=y, compute_hdr=True
+        )
+        o13 = update_single_gaussian_with_negative_evidence(
+            mu, cov, est, NegativeEvidenceConfig(p_det=0.92, strength=1.0, quadrature_order=13, hdr_grid_n=41), y_eval=y, compute_hdr=True
+        )
+        o17 = update_single_gaussian_with_negative_evidence(
+            mu, cov, est, NegativeEvidenceConfig(p_det=0.92, strength=1.0, quadrature_order=17, hdr_grid_n=61), y_eval=y, compute_hdr=True
+        )
+        # 13x13 must be strictly closer to 17x17 than 9x9 on Z_t, NLL, and Energy Score
+        assert abs(o13["Z_t"] - o17["Z_t"]) < abs(o9["Z_t"] - o17["Z_t"])
+        assert abs(o13["Z_t"] - o17["Z_t"]) < 0.015
+        assert abs(o9["Z_t"] - o17["Z_t"]) < 0.04
+        assert np.linalg.norm(o13["mean_xy"] - o17["mean_xy"]) < np.linalg.norm(o9["mean_xy"] - o17["mean_xy"]) + 0.02
+        assert np.linalg.norm(o13["mean_xy"] - o17["mean_xy"]) < 0.12
+        assert abs(o13["nll_exact_nats"] - o17["nll_exact_nats"]) < abs(o9["nll_exact_nats"] - o17["nll_exact_nats"])
+        assert abs(o13["nll_exact_nats"] - o17["nll_exact_nats"]) < 0.035
+        assert abs(o13["energy_score_m"] - o17["energy_score_m"]) < abs(o9["energy_score_m"] - o17["energy_score_m"])
+        assert abs(o13["energy_score_m"] - o17["energy_score_m"]) < 0.12
+        assert abs(o9["hdr_area_m2"]["90"] - o17["hdr_area_m2"]["90"]) / max(o17["hdr_area_m2"]["90"], 1.0) < 0.08

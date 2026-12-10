@@ -13,13 +13,18 @@ Key Properties:
 1. STRICTLY POSITIVE EVERYWHERE (`p_det < 1`): Never hard-clips probability to zero inside V_t,
    never deletes an unobserved player from the full-pitch state, and preserves support for
    in-FOV detector misses and unmodeled occlusions.
-2. EXACT UNBOUNDED-R^2 POSTERIOR LOG-LIKELIHOOD:
-       NLL_post(y) = NLL_prior(y) - log L_t(y) + log Z_t
-   Directly comparable on R^2 against B2 and B5 Gaussian NLLs, and identical to the prior at
-   `strength = 0.0` (exact no-negative-evidence control).
+2. QUADRATURE-NORMALIZED UNBOUNDED-R^2 POSTERIOR LOG-LIKELIHOOD:
+       NLL_post(y) = NLL_prior(y) - log L_t(y) + log Z_t_hat
+   where `Z_t_hat` is computed via deterministic 2D Gauss-Hermite quadrature (`9 x 9 = 81` nodes).
+   Directly comparable on R^2 against B2 and B5 Gaussian NLLs, and mathematically identical to the
+   prior Gaussian NLL at `strength = 0.0` (exact no-negative-evidence control).
 3. DETERMINISTIC 2D GAUSS-HERMITE QUADRATURE (`9 x 9 = 81` nodes spanning ±4.51 sigma):
-   Zero Monte-Carlo jitter, exact prior moments to 1e-15, vectorized batch evaluation (~1s/match).
-4. STRICT NON-ORACLE INVARIANT:
+   Zero Monte-Carlo jitter, exact prior Gaussian moments to 1e-15, and numerically approximated
+   non-Gaussian posterior moments, Energy Score, and local-grid HDR (`25 x 25` adaptive grid).
+4. NON-RECURSIVE CURRENT-FRAME BOUNDARY:
+   Applies the current-frame likelihood `P(D_t = 0 | x_t)` to each causal prior `p_t^-(x_t)`
+   independently rather than recursively multiplying consecutive non-detections across frames.
+5. STRICT NON-ORACLE INVARIANT:
    Never reads `visibility_categories`, hidden ground truth, or simulator `ball_input`.
 """
 
@@ -46,7 +51,7 @@ class NegativeEvidenceConfig:
     strength: float = 1.0             # Negative-evidence strength eta in [0, 1]; 0.0 = exact prior identity
     hard_mask_mode: bool = False      # Diagnostic ONLY: hard exclusion inside estimated frustum (p_det=1, hard edge)
     quadrature_order: int = 9         # 1D Gauss-Hermite order (9 -> 81 deterministic 2D nodes)
-    hdr_grid_n: int = 25              # Local adaptive 2D grid resolution for exact non-Gaussian HDR (25x25)
+    hdr_grid_n: int = 25              # Local adaptive 2D grid resolution for grid-approximated non-Gaussian HDR (25x25)
     min_likelihood_floor: float = 1e-6
     method_id: str = "B5_neg_ev"
 
@@ -157,15 +162,16 @@ def update_batch_gaussians_with_negative_evidence(
     compute_hdr: bool = True,
     return_quadrature_nodes: bool = False,
 ) -> dict[str, object]:
-    """Vectorized exact 2D Gauss-Hermite negative-evidence posterior update & scoring across N records.
+    """Vectorized 2D Gauss-Hermite negative-evidence posterior update & scoring across N records.
 
     Guarantees:
     - When `cfg.strength == 0.0` and `not cfg.hard_mask_mode`, posterior mean/cov/NLL match the
       Gaussian prior to machine precision (`< 1e-12`).
     - All returned covariances are symmetric PSD (`eig >= 1e-6`).
-    - When `ys_eval` is provided, computes exact unbounded-R^2 posterior NLL, exact weighted Energy
-      Score on the 81 deterministic nodes, and exact non-Gaussian 50/80/90/95% HDR coverage & area
-      on a local adaptive `hdr_grid_n x hdr_grid_n` grid spanning `[-3.6, +3.6]` prior standard deviations.
+    - When `ys_eval` is provided, computes quadrature-normalized unbounded-R^2 posterior NLL,
+      weighted Energy Score on the deterministic Gauss-Hermite nodes, and numerically approximated
+      non-Gaussian 50/80/90/95% HDR coverage & area on a local adaptive `hdr_grid_n x hdr_grid_n`
+      grid spanning `[-3.6, +3.6]` prior standard deviations.
     """
     n = len(means_prior)
     if n == 0:

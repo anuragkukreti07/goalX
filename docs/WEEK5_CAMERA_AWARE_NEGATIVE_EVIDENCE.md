@@ -2,9 +2,9 @@
 
 - **Branch:** `feat/offscreen-research`
 - **Starting Baseline Commit:** `5a4038fec7949a5a4aa100587ad9cd92ffffbb2c`
-- **Primary Config & Modules:** `research/real_data/configs/week5_negative_evidence.json`, `research/real_data/visibility/camera_uncertainty.py`, `research/real_data/baselines/negative_evidence.py`, `research/real_data/evaluation/week5_benchmark.py`
-- **Automated Verification Gate:** `research/real_data/evaluation/test_week5_negative_evidence.py` (`5/5` tests) + `test_showcase_visualizations.py`
-- **Authoritative Results File (Git-ignored):** `data/external/normalized/week5_outputs/week5_benchmark_results.json`
+- **Primary Config & Modules:** `research/real_data/configs/week5_negative_evidence.json`, `research/real_data/visibility/camera_uncertainty.py`, `research/real_data/baselines/negative_evidence.py`, `research/real_data/evaluation/week5_benchmark.py`, `research/real_data/evaluation/week5_1_closure_audit.py`
+- **Automated Verification Gate:** `research/real_data/evaluation/test_week5_negative_evidence.py` (`7/7` tests) + `test_showcase_visualizations.py`
+- **Authoritative Results Files (Git-ignored):** `data/external/normalized/week5_outputs/week5_benchmark_results.json` (locked primary), `data/external/normalized/week5_outputs/week5_1_closure_audit.json` (Week 5.1 closure audit)
 - **Visual Showcase:** `reports/visualizations/week5/index.html` (`manifest.json`, `6` PNG/SVG figures, `1` 1280×720 MP4 + GIF replay, `GoalX_Week5_Negative_Evidence.zip`)
 
 ---
@@ -17,8 +17,8 @@
 
 1. **What genuinely makes GoalX more camera-aware (transferable mechanism):**
    - Even when the estimator is strictly denied the simulator's true camera frustum and receives only a **noisy, causally drifting estimated homography** (`1.5 m` aim std, `1.5°` HFOV std, `0.5°` roll std, AR(1) `τ = 2.0 s`), soft probabilistic negative evidence `P(D_t = 0 | x) = 1 - q_t(x) p_det` with projective boundary uncertainty `σ_uv = 0.09` **simultaneously improves both camera consistency AND positional/probabilistic quality across 10/10 held-out matches (`7/7` DFL LOMO + `3/3` Metrica zero-shot):**
-     - **DFL LOMO (`B5_all_history -> B5_neg_ev`):** MDE `4.170 -> 3.860 m` (`-0.310 m`, `7/7`), FDE `5.785 -> 5.477 m` (`-0.307 m`, `7/7`), Energy Score `3.129 -> 2.930 m` (`-0.199 m`, `7/7`), Exact NLL `4.999 -> 4.884 nats` (`-0.115 nats`, `7/7`), 90% HDR `94.3% / 283 m² -> 94.4% / 256 m²`, **Point FOV violation `7.73% -> 1.36%` (`-82%`)**, and **Mass inside True FOV `15.74% -> 7.51%` (`-52%`)**.
-     - **Metrica Zero-Shot (`0` Metrica tuning):** MDE `3.663 -> 3.383 m` (`-0.280 m`, `3/3`), FDE `5.130 -> 4.892 m` (`-0.238 m`, `3/3`), Energy Score `2.781 -> 2.605 m` (`-0.176 m`, `3/3`), Exact NLL `4.688 -> 4.577 nats` (`-0.111 nats`, `3/3`), **Point FOV violation `7.72% -> 1.21%` (`-84%`)**, and **Mass inside True FOV `16.07% -> 7.73%` (`-52%`)**.
+     - **DFL LOMO (`B5_all_history -> B5_neg_ev`):** MDE `4.170 -> 3.860 m` (`-0.310 m`, `7/7`), FDE `5.785 -> 5.477 m` (`-0.307 m`, `7/7`), Energy Score `3.129 -> 2.930 m` (`-0.199 m`, `7/7`), Quadrature-Normalized NLL `4.999 -> 4.884 nats` (`-0.115 nats`, `7/7`), 90% HDR `94.3% / 283 m² -> 94.4% / 256 m²`, **Point FOV violation `7.73% -> 1.36%` (`-82%`)**, and **Mass inside True FOV `15.74% -> 7.51%` (`-52%`)**.
+     - **Metrica Zero-Shot (`0` Metrica tuning):** MDE `3.663 -> 3.383 m` (`-0.280 m`, `3/3`), FDE `5.130 -> 4.892 m` (`-0.238 m`, `3/3`), Energy Score `2.781 -> 2.605 m` (`-0.176 m`, `3/3`), Quadrature-Normalized NLL `4.688 -> 4.577 nats` (`-0.111 nats`, `3/3`), **Point FOV violation `7.72% -> 1.21%` (`-84%`)**, and **Mass inside True FOV `16.07% -> 7.73%` (`-52%`)**.
    - Soft probabilistic modeling **decisively outperforms naive hard FOV masking** (`B5_hard_fov_mask_diag`), which explodes off-screen NLL (`4.999 -> 5.594 nats` DFL), breaks 90% HDR calibration (`87.6%`), and **doubles in-FOV detector-miss error** (`0.446 -> 0.909 m`, NLL `1.521 -> 2.461 nats`), while soft `B5_neg_ev` incurs only `+0.031 m` MDE / `+0.019 nats` on `in_fov_detector_miss`.
    - Temporal camera-permutation negative control (`NC_shuffled_camera_neg_ev`) degrades `B5_all_history` across every metric (`DFL MDE 4.170 -> 4.360 m`), confirming the gains come from real current-frame camera geometry rather than generic spatial repulsion.
 2. **What remains synthetic and MUST NOT be overstated as solved for real broadcast video:**
@@ -68,9 +68,9 @@ $$p_t^+(x \mid D_t = 0) = \frac{L_t(x)\,p_t^-(x)}{Z_t}, \qquad Z_t = \int_{\math
 **Key design choices:**
 1. **Strictly positive everywhere (`p_det < 1`):** Players are never deleted from the pitch state and never hard-clipped outside $V_t$. When a short in-FOV miss prior sits deep inside $V_t$, $L_t(x) \approx 1 - p_{\text{det}} \approx Z_t$, so $L_t(x)/Z_t \approx 1$ — Bayes' rule automatically preserves deep in-FOV misses with near-zero distortion!
 2. **Current-frame update (avoiding correlated-dropout compounding):** Because 5 Hz frames (`0.2 s` spacing) are much denser than Markov dropout bursts (`0.6 s` mean burst), naively multiplying $(1 - p_{\text{det}})$ independently across 10 consecutive frames would collapse into a hard mask within `0.6 s`. Applying $L_t(x)$ to the causal prior $p_t^-(x)$ exploits current camera geometry without double-counting temporally correlated misses.
-3. **Deterministic 2D Gauss-Hermite quadrature (`9 × 9 = 81` nodes spanning `±4.51 σ`):** Zero Monte-Carlo jitter, exact prior moments to `1e-15`, exact normalizing constant $Z_t$, exact weighted Energy Score, exact unbounded-$\mathbb{R}^2$ posterior NLL:
-   $$\mathrm{NLL}_{\text{post}}(y) = \mathrm{NLL}_{\text{prior}}(y) - \log L_t(y) + \log Z_t$$
-   directly comparable on $\mathbb{R}^2$ against `B2` and `B5` Gaussian NLLs (no truncated KDE bias!), plus exact non-Gaussian `50/80/90/95%` HDR membership & area on an adaptive `25 × 25` local grid. Setting $\eta = 0$ reproduces the Gaussian prior bit-for-bit (`< 1e-12`).
+3. **Deterministic 2D Gauss-Hermite quadrature (`9 × 9 = 81` nodes spanning `±4.51 σ`):** Zero Monte-Carlo jitter, exact prior Gaussian moments to `1e-15`, quadrature-approximated normalizing constant $\hat{Z}_t$, quadrature-weighted Energy Score, and quadrature-normalized unbounded-$\mathbb{R}^2$ posterior NLL:
+   $$\widehat{\mathrm{NLL}}_{\text{post}}(y) = \mathrm{NLL}_{\text{prior}}(y) - \log L_t(y) + \log \hat{Z}_t$$
+   directly comparable on $\mathbb{R}^2$ against `B2` and `B5` analytical Gaussian NLLs (no truncated KDE bias; see Section 11.2 for `9×9 / 13×13 / 17×17` convergence verification), plus local-grid-approximated non-Gaussian `50/80/90/95%` HDR membership & area on an adaptive `25 × 25` grid (converged to within `0.1 pp` / `0.26%` area vs. `61 × 61`). Setting $\eta = 0$ reproduces the analytical Gaussian prior bit-for-bit (`< 1e-12`).
 
 ---
 
@@ -87,7 +87,7 @@ $$p_t^+(x \mid D_t = 0) = \frac{L_t(x)\,p_t^-(x)}{Z_t}, \qquad Z_t = \int_{\math
 
 ### 5.1 Primary: DFL 7-Match LOMO (`<= 10 s`, Match-Macro Means)
 
-| Method (Uncertain Est. Camera Unless Marked) | Off MDE (m) ↓ | Off FDE (m) ↓ | Off ES (m) ↓ | Off Exact NLL ↓ | Off 90% HDR Cov / Area | Off Pt FOV Viol ↓ | Off Mass in True $V_t$ ↓ | In-FOV Miss MDE / NLL ↓ |
+| Method (Uncertain Est. Camera Unless Marked) | Off MDE (m) ↓ | Off FDE (m) ↓ | Off ES (m) ↓ | Off GH-NLL ↓ | Off 90% HDR Cov / Area | Off Pt FOV Viol ↓ | Off Mass in True $V_t$ ↓ | In-FOV Miss MDE / NLL ↓ |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | `B2` (W2 locked) | `4.806` | `7.078` | `3.595` | `5.190` | `93.3% / 363 m²` | `3.58%` | `12.67%` | `0.458 / 1.535` |
 | `B2_neg_ev` (W5 uncertain cam) | `4.699` | `7.112` | `3.506` | `5.118` | `93.0% / 330 m²` | `0.81%` | `5.81%` | `0.499 / 1.559` |
@@ -103,7 +103,7 @@ $$p_t^+(x \mid D_t = 0) = \frac{L_t(x)\,p_t^-(x)}{Z_t}, \qquad Z_t = \int_{\math
 
 ### 5.2 External: Metrica 3-Match Zero-Shot (`0` Metrica Tuning, Consensus `p_det = 0.92`)
 
-| Method | Off MDE (m) ↓ | Off FDE (m) ↓ | Off ES (m) ↓ | Off Exact NLL ↓ | Off 90% HDR Cov / Area | Off Pt FOV Viol ↓ | Off Mass in True $V_t$ ↓ | In-FOV Miss MDE / NLL ↓ |
+| Method | Off MDE (m) ↓ | Off FDE (m) ↓ | Off ES (m) ↓ | Off GH-NLL ↓ | Off 90% HDR Cov / Area | Off Pt FOV Viol ↓ | Off Mass in True $V_t$ ↓ | In-FOV Miss MDE / NLL ↓ |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | `B2` (W2 locked) | `4.176` | `6.196` | `3.195` | `4.878` | `95.3% / 354 m²` | `3.48%` | `12.87%` | `0.445 / 1.513` |
 | `B2_neg_ev` (W5 uncertain cam) | `4.126` | `6.331` | `3.135` | `4.812` | `94.9% / 321 m²` | `0.73%` | `5.96%` | `0.488 / 1.537` |
@@ -214,7 +214,7 @@ Data-driven pitch animation (`reports/visualizations/week5/videos/`, local, Git-
 
 ## 9. Conclusions & Recommended Next Experiment
 
-1. **Verdict on Week 5 Hypothesis:** **Supported (under persistent-ID & synthetic-dropout conditions).** Uncertain-camera probabilistic negative evidence cuts `B5`'s point FOV violations by **`82–84%`**, halves predictive probability mass inside the camera frustum, and improves MDE (`-0.31 / -0.28 m`), FDE (`-0.31 / -0.24 m`), Energy Score (`-0.20 / -0.18 m`), and Exact NLL (`-0.115 / -0.111 nats`) on **10/10 held-out matches** without harming calibration or in-FOV detector misses — while exposing the clear failure of naive hard FOV masking.
+1. **Verdict on Week 5 Hypothesis:** **Supported (under persistent-ID, synthetic-dropout, and simulated-camera-perturbation conditions).** Uncertain-camera probabilistic negative evidence cuts `B5`'s point FOV violations by **`82–84%`**, halves predictive probability mass inside the camera frustum, and improves MDE (`-0.31 / -0.28 m`), FDE (`-0.31 / -0.24 m`), Energy Score (`-0.20 / -0.18 m`), and quadrature-normalized NLL (`-0.115 / -0.111 nats`) on **10/10 held-out matches** without harming calibration or in-FOV detector misses — while exposing the clear failure of naive hard FOV masking.
 2. **Recommended Week 6 Direction:** Now that kinematic prediction (`B2`), dynamic team-shape context (`B5` + `EMA-60s`), and uncertain-camera visibility filtering (`B5_neg_ev`) are all validated in a leak-free training-free framework, the single largest remaining gap between GoalX and a real broadcast system is **identity continuity & re-entry association** (breaking persistent `entity_ids` whenever a player exits `V_t` and solving probabilistic track-to-player assignment on re-entry, followed by testing on real SoccerNet GSR broadcast video/homography errors).
 
 ---
@@ -233,4 +233,144 @@ Data-driven pitch animation (`reports/visualizations/week5/videos/`, local, Git-
 
 # 4. Generate Week 5 visual showcase (6 PNG/SVG + 1 MP4/GIF + offline HTML + manifest + ZIP)
 .\.venv312\Scripts\python.exe research/real_data/visualisation/build_week5_showcase.py
+
+# 5. Run Week 5.1 scientific closure audit (extended p_det 0.50-0.99, GH/HDR convergence, smooth controls)
+.\.venv312\Scripts\python.exe research/real_data/evaluation/week5_1_closure_audit.py
 ```
+
+---
+
+## 11. Week 5.1 Scientific Closure Audit
+
+This closure audit (`research/real_data/evaluation/week5_1_closure_audit.py`, results in `data/external/normalized/week5_outputs/week5_1_closure_audit.json`) tests five scientific-integrity questions raised on the completed Week 5 implementation without modifying any locked Week 2–5 primary benchmark results or tuning on Metrica.
+
+### 11.1 Extended Detection Reliability Tuning (`p_det ∈ [0.50, 0.99]`)
+
+In Week 5, the train-only DFL LOMO grid stopped at `0.92` and every fold selected that upper boundary. Extending the train-only grid to `[0.50, 0.70, 0.85, 0.90, 0.92, 0.95, 0.97, 0.985, 0.99]` (minimizing combined unobserved-detection `all_unobserved_D0` proper scores strictly on the 6 training matches per DFL LOMO fold; **zero Metrica tuning**) reveals that `0.92` **was** grid-boundary constrained, and that both proper scoring rules locate genuine **interior optima** strictly below `0.99`:
+
+- **Train-only DFL LOMO selection (`7/7` folds unanimous):**
+  - By combined `all_unobserved_D0` NLL: **`p_det = 0.985`** (`7/7` folds; `0.99` degrades combined NLL back upward on both DFL and Metrica).
+  - By combined `all_unobserved_D0` Energy Score: **`p_det = 0.97`** (`7/7` folds; `0.985` and `0.99` tick upward).
+
+#### DFL 7-Match LOMO (`<= 10 s`, Match-Macro Means — Off-Screen & In-FOV Miss Separate)
+
+| `p_det` | Off MDE (m) ↓ | Off FDE (m) ↓ | Off ES (m) ↓ | Off NLL ↓ | Off PtFOV ↓ | Off Mass $V_t$ ↓ | In-FOV MDE (m) ↓ | In-FOV ES (m) ↓ | In-FOV NLL ↓ | All `D=0` NLL ↓ | All `D=0` ES ↓ |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `0.50` | `4.002` | `5.605` | `3.024` | `4.9450` | `4.26%` | `12.35%` | `0.448` | `0.470` | `1.5239` | `4.3347` | `2.5688` |
+| `0.70` | `3.929` | `5.532` | `2.978` | `4.9187` | `2.81%` | `10.44%` | `0.453` | `0.472` | `1.5272` | `4.3137` | `2.5315` |
+| `0.85` | `3.879` | `5.487` | `2.944` | `4.8961` | `1.83%` | `8.59%` | `0.464` | `0.477` | `1.5331` | `4.2962` | `2.5045` |
+| `0.90` | `3.865` | `5.479` | `2.934` | `4.8878` | `1.50%` | `7.84%` | `0.472` | `0.480` | `1.5375` | `4.2902` | `2.4966` |
+| **`0.92` *(W5 locked)*** | **`3.860`** | **`5.477`** | **`2.930`** | **`4.8843`** | **`1.36%`** | **`7.51%`** | **`0.476`** | **`0.482`** | **`1.5402`** | **`4.2878`** | **`2.4938`** |
+| `0.95` | `3.854` | `5.478` | `2.925` | `4.8790` | `1.14%` | `6.99%` | `0.488` | `0.487` | `1.5466` | `4.2845` | `2.4903` |
+| `0.97` *(LOMO ES opt)* | `3.851` | `5.480` | `2.922` | `4.8752` | `0.98%` | `6.61%` | `0.502` | `0.494` | `1.5546` | `4.2829` | **`2.4889`** |
+| `0.985` *(LOMO NLL opt)* | `3.849` | `5.485` | `2.920` | `4.8723` | `0.85%` | `6.30%` | `0.523` | `0.503` | `1.5672` | **`4.2827`** | `2.4890` |
+| `0.99` | `3.849` | `5.487` | `2.919` | `4.8713` | `0.80%` | `6.18%` | `0.536` | `0.510` | `1.5755` | `4.2834` | `2.4897` |
+
+#### Metrica 3-Match Zero-Shot (`0` Metrica Tuning — Off-Screen & In-FOV Miss Separate)
+
+| `p_det` | Off MDE (m) ↓ | Off FDE (m) ↓ | Off ES (m) ↓ | Off NLL ↓ | Off PtFOV ↓ | Off Mass $V_t$ ↓ | In-FOV MDE (m) ↓ | In-FOV ES (m) ↓ | In-FOV NLL ↓ | All `D=0` NLL ↓ | All `D=0` ES ↓ |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `0.50` | `3.500` | `4.968` | `2.685` | `4.6349` | `4.07%` | `12.63%` | `0.433` | `0.458` | `1.5002` | `4.0549` | `2.2728` |
+| `0.85` | `3.394` | `4.886` | `2.616` | `4.5880` | `1.67%` | `8.81%` | `0.448` | `0.465` | `1.5093` | `4.0184` | `2.2180` |
+| **`0.92` *(W5 locked)*** | **`3.383`** | **`4.892`** | **`2.605`** | **`4.5771`** | **`1.21%`** | **`7.73%`** | **`0.461`** | **`0.471`** | **`1.5164`** | **`4.0108`** | **`2.2104`** |
+| `0.95` | `3.381` | `4.901` | `2.602` | `4.5723` | `1.01%` | `7.21%` | `0.473` | `0.476` | `1.5229` | `4.0080` | `2.2085` |
+| `0.97` *(DFL ES opt)* | `3.380` | `4.910` | `2.600` | `4.5690` | `0.89%` | `6.83%` | `0.488` | `0.483` | `1.5310` | **`4.0069`** | **`2.2083`** |
+| `0.985` *(DFL NLL opt)* | `3.381` | `4.920` | `2.599` | `4.5665` | `0.78%` | `6.51%` | `0.509` | `0.494` | `1.5438` | `4.0072` | `2.2096` |
+| `0.99` | `3.382` | `4.924` | `2.599` | `4.5657` | `0.74%` | `6.41%` | `0.523` | `0.501` | `1.5524` | `4.0081` | `2.2107` |
+
+**Interpretation of the trade-off (`p_det = 0.985` vs. locked `p_det = 0.92`):**
+- Moving from `0.92` to the extended-grid NLL optimum `0.985` improves off-screen MDE by only **`-0.011 m`** (`7/7` DFL) and **`-0.001 m`** (`2/3` Metrica), off-screen ES by `-0.010 / -0.006 m`, off-screen NLL by `-0.012 / -0.011 nats`, and PtFOV by `-0.52 / -0.43 pp` — **while slightly worsening off-screen FDE** (`+0.008 m`, `5/7` DFL worse; `+0.028 m`, `3/3` Metrica worse).
+- Simultaneously, **`in_fov_detector_miss` degradation more than doubles**: MDE worsens by a further **`+0.046 m`** (`7/7` DFL, total `+0.077 m` over prior) and **`+0.049 m`** (`3/3` Metrica), and in-FOV NLL worsens by a further **`+0.027 nats`** (`10/10` worse).
+- Combined `all_unobserved_D0` NLL sits on a nearly flat `0.005 nat` plateau across `0.92–0.985` (and Metrica actually prefers `0.97` over `0.985`). The optimizer pushed toward `0.985` mainly because off-screen targets outnumber synthetic 5%-dropout in-FOV misses `4.6 : 1` (`336,237` vs `72,974` in DFL). **Retaining locked `p_det = 0.92` as the conservative Week 5 primary operating point** captures `> 96%` of the off-screen positional/NLL gain while keeping in-FOV detector-miss risk tightly bounded and maintaining safety margin for higher real-world occlusion rates; `B5_neg_ev_pdet_0p985` and `p_det = 0.97` remain separately documented variants.
+
+---
+
+### 11.2 Numerical Convergence (`9×9 / 13×13 / 17×17` GH & `25×25 / 41×41 / 61×61` HDR)
+
+We benchmarked the `9×9` Gauss-Hermite quadrature against `13×13`, `17×17`, and a brute-force `101×101` dense 2D numerical integration reference (`±6 σ`) across four representative synthetic regimes (`p_det = 0.92`, `σ_uv = 0.09`), plus `N = 1,000` stratified real `DFL-MAT-J03WMX` benchmark records:
+
+#### Synthetic Four-Regime Convergence vs. Dense `101×101` Integration Reference
+
+| Synthetic Regime | GH Order | $\hat{Z}_t$ (`|err vs 101|`) | `||Δμ||` vs 101 (m) | `||ΔΣ||_F` vs 101 (m²) | NLL (`|err vs 101|` nats) | GH ES (m) |
+|---|---|---:|---:|---:|---:|---:|
+| `deep_inside_fov` ($\sigma = 2\text{ m}$) | `9×9` / `13×13` / `17×17` | `0.08000` (`0.00000`) | `0.0000` | `0.0001` | `3.38042` (`1e-6`) | `0.9593 / 0.9470 / 0.9399` |
+| `well_outside_fov` ($\sigma = 6\text{ m}$) | `9×9` / `13×13` / `17×17` | `0.99980` (`2e-6`) | `0.00004` | `0.0010` | `5.31656` (`2e-6`) | `2.7199 / 2.6790 / 2.6579` |
+| `near_camera_boundary` ($\sigma = 6\text{ m}$) | `9×9` | `0.54193` (`0.00120`) | `0.0722` | `0.3387` | `4.92083` (`0.00221`) | `1.9497` |
+| `near_camera_boundary` ($\sigma = 6\text{ m}$) | `13×13` | `0.54108` (`0.00035`) | `0.0148` | `0.0512` | `4.91928` (`0.00066`) | `1.8410` |
+| `near_camera_boundary` ($\sigma = 6\text{ m}$) | `17×17` | `0.54082` (`0.00009`) | `0.0029` | `0.0143` | `4.91880` (`0.00017`) | `1.7987` |
+| `large_anisotropic_boundary` ($14\times 3\text{ m}, 35^\circ$) | `9×9` | `0.44129` (`0.04618`) | `0.4347` | `12.387` | `5.23239` (`0.09953`) | `2.5280` |
+| `large_anisotropic_boundary` ($14\times 3\text{ m}, 35^\circ$) | `13×13` | `0.45710` (`0.03038`) | `0.3310` | `6.839` | `5.26758` (`0.06434`) | `2.0846` |
+| `large_anisotropic_boundary` ($14\times 3\text{ m}, 35^\circ$) | `17×17` | `0.46687` (`0.02061`) | `0.2462` | `4.120` | `5.28872` (`0.04319`) | `2.2418` |
+
+#### Real Benchmark Distribution (`N = 1,000` Stratified `DFL-MAT-J03WMX` Records)
+
+| Comparison | `|ΔZ_t|` Mean (Max) | `||Δμ||` Mean (`p99` / Max) | `||ΔΣ||_F` Mean | `|ΔNLL|` Mean (`p99`) | `ΔES` Mean Abs (Signed / `p99`) |
+|---|---:|---:|---:|---:|---:|
+| **`9×9` vs `17×17` GH** | `0.00083` (`0.0242`) | `0.011 m` (`0.156 / 0.230 m`) | `0.128 m²` | `0.00125 nats` (`0.0200`) | `0.030 m` (`+0.019 / 0.135 m`) |
+| **`13×13` vs `17×17` GH** | `0.00021` (`0.0081`) | `0.003 m` (`0.037 / 0.072 m`) | `0.037 m²` | `0.00031 nats` (`0.0050`) | `0.010 m` (`+0.006 / 0.052 m`) |
+
+| Local HDR Grid Resolution (`N = 1,000` `J03WMX`) | 50% HDR Cov / Area | 80% HDR Cov / Area | 90% HDR Cov / Area | 95% HDR Cov / Area | 90% Membership Agreement vs `61×61` |
+|---|---:|---:|---:|---:|---:|
+| **`25×25`** *(Week 5 default)* | `78.0% / 62.09 m²` | `92.1% / 144.35 m²` | `96.8% / 207.76 m²` | `98.8% / 272.00 m²` | **`99.7%`** |
+| `41×41` | `77.6% / 61.55 m²` | `92.1% / 143.95 m²` | `96.8% / 207.46 m²` | `98.8% / 271.50 m²` | — |
+| `61×61` | `77.7% / 61.44 m²` | `92.1% / 143.77 m²` | `96.9% / 207.23 m²` | `98.8% / 271.35 m²` | `100.0%` |
+
+**Honest numerical findings & qualification of `"exact"`:**
+1. **On typical real-match records, `9×9` GH and `25×25` local-grid HDR are tightly converged:** Mean NLL error (`0.00125 nats`) is nearly **100× smaller** than Week 5's `-0.115 nats` effect, mean position error is `1.1 cm`, and `25×25` HDR agrees with `61×61` on `99.7%` of 90%-HDR memberships (`+0.26%` area).
+2. **Extreme stress-regime caveat:** On severely elongated priors straddling the frustum boundary (`14 × 3 m` rotated `35°`, where the major axis is `~7×` wider than the `~2 m` boundary sigmoid), fixed `9×9` node spacing undersamples the boundary transition (`|ΔNLL| = 0.100 nats`, `||Δμ|| = 0.435 m`). Future deployment on very long off-screen horizons (`> 15–20 s`) should upgrade to `13×13` or adaptive boundary-aligned quadrature.
+3. **Finite-node Energy Score self-mass bias:** Because discrete quadrature $\sum_{a,b} w_a w_b \|x_a - x_b\|$ assigns zero distance to diagonal pairs $a = b$ ($\sum_a w_a^2 > 0$), `9×9` GH carries a small positive Energy Score offset (`+0.019 m` mean vs `17×17`, shrinking to `+0.006 m` at `13×13`). This explains why Week 5's `9×9` GH `B2` ES (`3.595 m`) sat `+0.045 m` above Week 2's 32-sample MC ES (`3.55 m`). Because **every method in Week 5** (`B2`, `B5`, `B5_neg_ev`, controls) was scored on the identical `9×9` GH basis, pairwise ES differences remain apples-to-apples.
+4. **Terminology rule:** Only (a) the analytical Gaussian prior identity at `strength = 0.0` and (b) the continuous Bayes formula before discretization are `"exact"`. All reported non-zero negative-evidence NLLs, posterior moments, Energy Scores, and HDRs are **numerically approximated** (`quadrature-normalized NLL`, `quadrature-weighted moments/ES`, and `local-grid-approximated HDR`).
+
+---
+
+### 11.3 Temporally Smooth Camera Negative Controls (`10/10` Matches)
+
+Week 5's original negative control (`NC_shuffled_camera_neg_ev`) permuted camera frames i.i.d. across time, breaking both temporal alignment and trajectory smoothness. Week 5.1 adds two stronger controls in `research/real_data/visibility/camera_uncertainty.py` that **preserve exact marginal frustum geometry AND realistic camera smoothness** while misaligning the camera with the player's current state:
+
+- **`NC_circular_shift_camera_60s`** (`shift_estimated_cameras_for_control`, `+300` steps = `+60 s` circular shift): preserves 100% of step-to-step camera pan/zoom smoothness (single wrap seam per period).
+- **`NC_block_permute_camera_30s`** (`block_permute_estimated_cameras_for_control`, `150`-step = `30 s` contiguous blocks): preserves within-block camera tracking dynamics while permuting which 30-second play window the frustum comes from.
+
+| Split & Method (`p_det = 0.92`, Uncertain Camera) | Off MDE (m) ↓ | Off FDE (m) ↓ | Off ES (m) ↓ | Off GH-NLL ↓ | Off PtFOV ↓ | Off Mass $V_t$ ↓ | In-FOV MDE / NLL ↓ |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| **DFL (`7` matches):** `B5_all_history` (prior) | `4.170` | `5.785` | `3.129` | `4.9991` | `7.73%` | `15.74%` | `0.446 / 1.5208` |
+| **DFL (`7` matches):** **`B5_neg_ev` (aligned cam)** | **`3.860`** | **`5.477`** | **`2.930`** | **`4.8843`** | **`1.36%`** | **`7.51%`** | **`0.476 / 1.5402`** |
+| **DFL (`7` matches):** `NC_shuffled_camera_neg_ev` | `4.360` | `6.047` | `3.269` | `5.0822` | `8.07%` | `15.33%` | `0.465 / 1.5297` |
+| **DFL (`7` matches):** `NC_circular_shift_camera_60s` | `4.365` | `6.071` | `3.272` | `5.0849` | `7.94%` | `15.13%` | `0.467 / 1.5300` |
+| **DFL (`7` matches):** `NC_block_permute_camera_30s` | `4.345` | `6.032` | `3.259` | `5.0796` | `7.95%` | `15.31%` | `0.466 / 1.5300` |
+| **Metrica (`3` matches):** `B5_all_history` (prior) | `3.663` | `5.130` | `2.781` | `4.6877` | `7.72%` | `16.07%` | `0.431 / 1.4971` |
+| **Metrica (`3` matches):** **`B5_neg_ev` (aligned cam)** | **`3.383`** | **`4.892`** | **`2.605`** | **`4.5771`** | **`1.21%`** | **`7.73%`** | **`0.461 / 1.5164`** |
+| **Metrica (`3` matches):** `NC_shuffled_camera_neg_ev` | `3.868` | `5.422` | `2.928` | `4.7720` | `7.96%` | `15.54%` | `0.453 / 1.5068` |
+| **Metrica (`3` matches):** `NC_circular_shift_camera_60s` | `3.917` | `5.492` | `2.961` | `4.7854` | `8.46%` | `15.85%` | `0.455 / 1.5076` |
+| **Metrica (`3` matches):** `NC_block_permute_camera_30s` | `3.882` | `5.428` | `2.938` | `4.7755` | `8.30%` | `15.67%` | `0.453 / 1.5064` |
+
+**Result:** `B5_neg_ev` outperforms **both** smooth misaligned-camera controls on **10/10 matches** (`7/7` DFL and `3/3` Metrica) across every off-screen metric (`-0.485 to -0.534 m` MDE, `-0.536 to -0.600 m` FDE, `-0.328 to -0.355 m` ES, `-0.195 to -0.208 nats`, `-6.6 to -7.3 pp` PtFOV). The two smooth controls closely replicate (and on Metrica slightly exceed) the degradation of frame-wise shuffling, decisively ruling out any discontinuity artifact.
+
+---
+
+### 11.4 Explicit Temporal-Filter Boundary (Non-Recursive Current-Frame Filtering)
+
+Week 5 **does not** implement a recursive multi-frame negative-evidence filter. At every evaluation step $t$, `B5_neg_ev` applies only the **current-frame** non-detection likelihood $L_t(x_t) = 1 - q_t(x_t)\,p_{\text{det}}$ to the causal prior $p_t^-(x_t)$ (from `B5_all_history` or `B5_ema_60s`) independently of earlier missed detections $D_{t-1}=0, D_{t-2}=0, \dots$. This design was chosen deliberately because multiplying independent $(1 - p_{\text{det}})$ factors across correlated 5 Hz frames (`0.2 s` spacing vs. `0.6 s` dropout bursts) would rapidly collapse into an overconfident hard FOV mask.
+
+A genuinely principled **sequential, temporally correlated missingness model** (deferred beyond Week 5) would need to represent:
+1. **Latent visibility / detector-failure persistence state:** A per-player discrete state $z_{t,i} \in \{\text{in-FOV detected},\; \text{in-FOV occluded/missed},\; \text{out-of-FOV}\}$ with Markov persistence transitions (capturing correlated occlusion/dropout bursts) so consecutive misses update the *occlusion-state posterior* rather than compounding false spatial exclusion.
+2. **Spatially varying visual occlusion:** Conditioning $p_{\text{det}}(x, t \mid \mathcal{O}_t)$ on observable crowd density / depth-ordered bounding-box overlap from currently detected players rather than a spatially constant scalar $p_{\text{det}}$.
+3. **Camera-swept spatial memory with dynamical decay:** Tracking regions of the pitch that were recently swept cleanly by the camera without observing player $i$, while diffusing that negative-evidence memory forward through the player's motion model so previously cleared regions can be re-entered over time.
+4. **Frustum-boundary exit/re-entry hazard:** Coupling the spatial transition density with boundary crossing events (distinguishing a track that vanished mid-frame from one that exited smoothly across a camera edge).
+
+---
+
+### 11.5 Camera-Estimation Limitation (Synthetic Perturbation vs. Real Broadcast Homography)
+
+`simulate_estimated_camera_observations()` in `research/real_data/visibility/camera_uncertainty.py` generates `EstimatedCameraObservation` by applying causal AR(1) Gaussian perturbations (`aim`, `hfov`, `roll`) to known synthetic `CameraFrameState` parameters. **This establishes robustness to a simulated camera-error model; it does NOT implement or validate an image-derived broadcast camera calibration pipeline.**
+
+Replacing simulated camera perturbations with real broadcast homography estimation requires:
+1. **Image-derived perception inputs:** Broadcast RGB frames, pitch-line / circle / keypoint segmentation (e.g., SoccerNet Camera Calibration / PnLCalib-style detectors), temporal homography filtering across consecutive frames, and a **shot-cut / replay / close-up gate** that abstains from negative evidence whenever the main tactical broadcast camera is not active or calibration confidence collapses.
+2. **Calibrated online uncertainty estimation:** Computing per-frame homography parameter covariance (or reprojection-residual-driven $(\hat{\sigma}_u(t), \hat{\sigma}_v(t))$) directly from visible pitch landmarks — recognizing that uncertainty inflates asymmetrically when few pitch lines are visible (e.g., midfield tight zoom vs. penalty-box landmarks).
+3. **Real-video validation protocol:** Validating the image-derived homography + uncertainty model on held-out SoccerNet GSR broadcast sequences (e.g., `SNGS-*`) using: (a) ground-plane reprojection error in metres across visible players, (b) estimated-vs-true visible-frustum polygon IoU, (c) far-touchline/horizon boundary error, and (d) empirical calibration of $\hat{q}_t(x)$ against true image inclusion before applying negative-evidence updates on real detections.
+
+---
+
+### 11.6 Visual Showcase Assessment & Readiness Verdict
+
+- **Visual Showcase:** Because none of the Week 5.1 closure findings alter the locked Week 5 primary results or reverse any interpretation (extended `p_det` confirms `0.92` sits on a flat `0.005 nat` optimal plateau, real-data quadrature error is `0.0012 nats` / `0.011 m` / `0.1 pp HDR`, and smooth camera controls reproduce the frame-shuffled control within `0.01–0.05 m`), the existing Week 5 showcase (`reports/visualizations/week5/`) remains scientifically accurate and was preserved without unnecessary binary regeneration.
+- **Closure Recommendation:** **Week 5 is scientifically closed.** The camera-aware probabilistic negative-evidence mechanism has passed leakage isolation, non-oracle invariance, extended `p_det` boundary-vs-interior auditing, numerical quadrature/HDR convergence verification, temporally smooth camera negative controls across 10/10 held-out matches, and explicit documentation of both its non-recursive filtering boundary and simulated-camera-error boundary. The project is ready to proceed to **Week 6: Identity Continuity and Re-Entry Association** (removing the persistent-ID assumption when players exit and re-enter the camera frustum).

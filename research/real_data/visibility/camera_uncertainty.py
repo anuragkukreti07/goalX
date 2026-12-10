@@ -253,6 +253,94 @@ def permute_estimated_cameras_for_control(
     return out
 
 
+def shift_estimated_cameras_for_control(
+    est_cams: list[EstimatedCameraObservation],
+    *,
+    shift_steps: int = 300,
+) -> list[EstimatedCameraObservation]:
+    """Negative-control helper: circularly time-shift estimated camera geometry by `shift_steps`.
+
+    Preserves 100% of the camera trajectory's local temporal smoothness, pan/zoom autocorrelation,
+    and marginal frustum geometry distribution while misaligning it with the target's current state.
+    """
+    n = len(est_cams)
+    if n < 2:
+        return list(est_cams)
+    shift = int(shift_steps) % n
+    if shift == 0:
+        shift = max(1, n // 3)
+    out: list[EstimatedCameraObservation] = []
+    for k in range(n):
+        dst = est_cams[k]
+        src = est_cams[(k + shift) % n]
+        out.append(
+            EstimatedCameraObservation(
+                frame_id=dst.frame_id,
+                timestamp_s=dst.timestamp_s,
+                preset_id=f"{src.preset_id}_circ_shift_{shift}",
+                est_aim_x_m=src.est_aim_x_m,
+                est_aim_y_m=src.est_aim_y_m,
+                est_hfov_deg=src.est_hfov_deg,
+                est_roll_deg=src.est_roll_deg,
+                est_homography_pitch_to_img=src.est_homography_pitch_to_img.copy(),
+                est_unclipped_polygon_pitch=src.est_unclipped_polygon_pitch.copy(),
+                boundary_sigma_u=src.boundary_sigma_u,
+                boundary_sigma_v=src.boundary_sigma_v,
+                is_exact_camera_oracle=src.is_exact_camera_oracle,
+            )
+        )
+    return out
+
+
+def block_permute_estimated_cameras_for_control(
+    est_cams: list[EstimatedCameraObservation],
+    *,
+    block_steps: int = 150,
+    seed: int = 202652,
+) -> list[EstimatedCameraObservation]:
+    """Negative-control helper: randomly permute contiguous `block_steps` trajectory segments.
+
+    Preserves within-block temporal smoothness (~30 s at 5 Hz) and exact marginal camera geometry
+    while destroying temporal correspondence with current player motion.
+    """
+    n = len(est_cams)
+    if n < 2:
+        return list(est_cams)
+    bs = max(1, int(block_steps))
+    blocks = [list(range(s, min(s + bs, n))) for s in range(0, n, bs)]
+    if len(blocks) >= 2:
+        rng = np.random.default_rng(seed)
+        order = rng.permutation(len(blocks))
+        # Ensure at least non-identity block ordering when possible
+        if np.all(order == np.arange(len(blocks))):
+            order = np.roll(order, 1)
+        src_indices = [idx for bi in order for idx in blocks[int(bi)]]
+    else:
+        src_indices = list(range(n))
+
+    out: list[EstimatedCameraObservation] = []
+    for k, src_idx in enumerate(src_indices):
+        dst = est_cams[k]
+        src = est_cams[src_idx]
+        out.append(
+            EstimatedCameraObservation(
+                frame_id=dst.frame_id,
+                timestamp_s=dst.timestamp_s,
+                preset_id=f"{src.preset_id}_block_perm_{bs}",
+                est_aim_x_m=src.est_aim_x_m,
+                est_aim_y_m=src.est_aim_y_m,
+                est_hfov_deg=src.est_hfov_deg,
+                est_roll_deg=src.est_roll_deg,
+                est_homography_pitch_to_img=src.est_homography_pitch_to_img.copy(),
+                est_unclipped_polygon_pitch=src.est_unclipped_polygon_pitch.copy(),
+                boundary_sigma_u=src.boundary_sigma_u,
+                boundary_sigma_v=src.boundary_sigma_v,
+                is_exact_camera_oracle=src.is_exact_camera_oracle,
+            )
+        )
+    return out
+
+
 def _fast_norm_cdf(z: np.ndarray) -> np.ndarray:
     """Accurate (< 1.5e-7 max error) vectorized standard normal CDF via Abramowitz-Stegun erf."""
     x = z * 0.7071067811865475  # 1 / sqrt(2)

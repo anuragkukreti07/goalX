@@ -118,15 +118,16 @@ See `docs/WEEK4_CONTEXT_AWARE_ESTIMATION.md` for the data/causality audit, formu
 - `evaluation/week4_1_audit.py`: Week 4.1 scientific audit script evaluating `B2`-vs-`TeamOnly` and inter-vote residual dependence, fusion alternatives (`tempered_pog`, `fast_ci`, `corr_inflated`), co-observation selection bias & temporal staleness (`all_history`, `rolling_300s`, `ema_180s`, `ema_60s`), availability-preserving & camera-consistent negative controls (`NC_in_frame_id_swap`, `NC_avail_preserving_*`), camera FOV mass consistency, and 4-policy / synthetic dropout robustness.
 - `evaluation/test_week4_context.py`: 10 deterministic causality, invisible-ball, non-oracle, exact `B2`-fallback, team-shift, period-isolation, split-protocol leakage spy, fusion-mode, EMA/rolling-window, and in-frame ID-swap tests.
 
-## Week 5: Camera-Aware Negative Evidence & Visibility-Consistent Filtering
+## Week 5 & Week 5.1: Camera-Aware Negative Evidence & Scientific Closure Audit
 
-See `docs/WEEK5_CAMERA_AWARE_NEGATIVE_EVIDENCE.md` and `reports/visualizations/week5/index.html`:
+See `docs/WEEK5_CAMERA_AWARE_NEGATIVE_EVIDENCE.md` (including Section 11 Week 5.1 Scientific Closure Audit) and `reports/visualizations/week5/index.html`:
 
-- `visibility/camera_uncertainty.py`: sanitized `EstimatedCameraObservation` (strips simulator `ball_input` and true polygons), causal AR(1) homography noise simulator (`CAMERA_NOISE_PRESETS`), projective Gaussian-CDF camera-inclusion probability `q_t(x)`, and temporally permuted camera negative control.
-- `baselines/negative_evidence.py`: strictly non-oracle (`uses_oracle_visibility_category=False`), deterministic 2D Gauss-Hermite (`9×9`) probabilistic negative-observation update `P(D_t=0 | x) = 1 - eta * q_t(x) * p_det` with exact unbounded-`R^2` posterior NLL, exact weighted Energy Score, and adaptive non-Gaussian HDR scoring.
+- `visibility/camera_uncertainty.py`: sanitized `EstimatedCameraObservation` (strips simulator `ball_input` and true polygons), causal AR(1) homography noise simulator (`CAMERA_NOISE_PRESETS`), projective Gaussian-CDF camera-inclusion probability `q_t(x)`, and frame-shuffled, +60 s circular-shifted, and 30 s block-permuted camera negative controls.
+- `baselines/negative_evidence.py`: strictly non-oracle (`uses_oracle_visibility_category=False`), non-recursive current-frame deterministic 2D Gauss-Hermite (`9×9`) probabilistic negative-observation update `P(D_t=0 | x) = 1 - eta * q_t(x) * p_det` with quadrature-normalized unbounded-`R^2` posterior NLL, quadrature-weighted Energy Score, and adaptive `25×25` local-grid-approximated non-Gaussian HDR scoring (exact analytical Gaussian prior identity at `strength=0`).
 - `configs/week5_negative_evidence.json`, `evaluation/week5_benchmark.py`: pilot + 10-match benchmark (7 DFL LOMO + 3 Metrica zero-shot, non-oracle train-only `p_det` tuning), Ablations A–D (`p_det`, camera noise/mismatch, `0%–25%` dropout, 4 policies), and failure-case diagnostics.
+- `evaluation/week5_1_closure_audit.py`: Week 5.1 scientific closure audit — extended `p_det ∈ [0.50, 0.99]` train-only DFL LOMO & Metrica zero-shot curves, `9×9 / 13×13 / 17×17` GH vs `101×101` dense integration & `25×25 / 41×41 / 61×61` HDR convergence across 4 synthetic regimes + 1,000 real `J03WMX` records, and temporally smooth camera controls (`NC_circular_shift_camera_60s`, `NC_block_permute_camera_30s`) across all 10 matches.
 - `visualisation/build_week5_showcase.py`: generates Week 5's 6 PNG/SVG figures, 1280×720 MP4 + GIF replay, offline `index.html`, `manifest.json`, `README.md`, and ZIP archive.
-- `evaluation/test_week5_negative_evidence.py`: 5 deterministic tests for sanitization, causality, projective `q_t(x)`, `strength=0` exact prior identity, density normalization, and non-oracle category invariance.
+- `evaluation/test_week5_negative_evidence.py`: 7 deterministic tests for sanitization, causality, projective `q_t(x)`, `strength=0` exact prior identity, density normalization, non-oracle category invariance, smooth camera negative controls, and Gauss-Hermite / HDR numerical convergence.
 
 ## Visual Research Showcase & Output Standard
 
