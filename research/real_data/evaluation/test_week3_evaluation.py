@@ -15,12 +15,23 @@ from baselines.kinematic import B4Config, B4_METHOD_ID, run_b4_ou_kalman_fov_com
 from evaluation.data_loader import PeriodTrackingData
 from evaluation.week2_benchmark import PreparedMatch, _tune_on_train_matches, run_split_protocol
 from evaluation.week2_metrics import (
+    EPISODE_GAP_THRESHOLD_S,
+    STEP_SPEED_MAX_DT_S,
+    _get_support_grid,
+    aggregate_match_metrics,
     compute_paired_match_comparisons,
     evaluate_predictions_for_match,
+    particle_kde_nll_and_hdr,
     validate_metric_denominators,
 )
+from visibility.camera import points_in_polygon
 from visibility.policies import CameraFrameState, DEFAULT_CAMERA_POLICIES, simulate_camera_trajectory
-from visibility.visibility_sim import DetectorDropoutConfig, VIS_CAMERA_EXCLUDED, VIS_VISIBLE_DETECTED
+from visibility.visibility_sim import (
+    DetectorDropoutConfig,
+    VIS_CAMERA_EXCLUDED,
+    VIS_IN_FOV_DETECTOR_MISS,
+    VIS_VISIBLE_DETECTED,
+)
 
 
 def _make_static_cam(frame_id: int, ts: float, poly: np.ndarray) -> CameraFrameState:
@@ -131,10 +142,48 @@ def test_two_period_reused_frame_and_entity_keys_never_collide_or_join_episodes(
     res_p = evaluate_predictions_for_match(
         part_records, gt_lookup, cam_lookup, max_age_s=10.0, kde_selection_method="full"
     )[VIS_CAMERA_EXCLUDED]
+    res_p1 = evaluate_predictions_for_match(
+        [r for r in part_records if r.period == 1], gt_lookup, cam_lookup, max_age_s=10.0, kde_selection_method="full"
+    )[VIS_CAMERA_EXCLUDED]
+    res_p2 = evaluate_predictions_for_match(
+        [r for r in part_records if r.period == 2], gt_lookup, cam_lookup, max_age_s=10.0, kde_selection_method="full"
+    )[VIS_CAMERA_EXCLUDED]
+
     assert res_p["sample_fov_violation_rate"] == pytest.approx(0.0)
+    assert res_p["point_fov_violation_rate"] == pytest.approx(0.0)
     assert res_p["kde_subsampling"]["eligible_particle_predictions"] == 10
     assert res_p["kde_subsampling"]["scored_by_kde_hdr"] == 10
     assert res_p["hdr_construction"] == "numerical_kde_grid_on_support_complement"
+    # Combined KDE NLL, HDR coverage, HDR area, and FOV diagnostics must exactly equal the equal-weight mean of P1 and P2
+    assert res_p["kde_nll_in_support_nats"] == pytest.approx(
+        0.5 * (res_p1["kde_nll_in_support_nats"] + res_p2["kde_nll_in_support_nats"]), abs=1e-3
+    )
+    for lvl in ("50", "80", "90", "95"):
+        assert res_p["hdr_coverage"][lvl] == pytest.approx(
+            0.5 * (res_p1["hdr_coverage"][lvl] + res_p2["hdr_coverage"][lvl]), abs=1e-3
+        )
+        assert res_p["hdr_area_m2"][lvl] == pytest.approx(
+            0.5 * (res_p1["hdr_area_m2"][lvl] + res_p2["hdr_area_m2"][lvl]), abs=1e-2
+        )
+
+    # Counterfactual check: verify that removing `period` from feasible_cache (reusing P1's feasible grid for P2)
+    # causes P2 KDE NLL and HDR area to diverge dramatically, proving the combined-vs-independent check catches regressions!
+    grid_pts = _get_support_grid(105.0, 68.0, 5.0, 2.5)
+    p1_feasible = grid_pts[~points_in_polygon(grid_pts, poly_p1)]
+    p2_feasible = grid_pts[~points_in_polygon(grid_pts, poly_p2)]
+    p2_rec0 = [r for r in part_records if r.period == 2][0]
+    y_p2 = gt_lookup[(2, p2_rec0.frame_id, p2_rec0.entity_id)]
+    assert p2_rec0.samples_xy is not None
+    nll_correct, _, area_correct, _ = particle_kde_nll_and_hdr(
+        y_p2, p2_rec0.samples_xy, poly_p2, pitch_margin_m=5.0, grid_step_m=2.5, precomputed_feasible_pts=p2_feasible
+    )
+    nll_corrupted, _, area_corrupted, _ = particle_kde_nll_and_hdr(
+        y_p2, p2_rec0.samples_xy, poly_p2, pitch_margin_m=5.0, grid_step_m=2.5, precomputed_feasible_pts=p1_feasible
+    )
+    assert nll_correct is not None and nll_corrupted is not None
+    assert area_correct is not None and area_corrupted is not None
+    assert abs(nll_corrupted - nll_correct) > 3.0, "Corrupted cross-period cache must materially alter KDE NLL"
+    assert abs(area_corrupted["90"] - area_correct["90"]) > 500.0, "Corrupted cross-period cache must materially alter HDR area"
 
 
 # ---- Phase 2: Calibration, Subsampling Telemetry & Denominator Reconciliation ----
@@ -191,9 +240,10 @@ def test_calibration_signed_abs_errors_age_bands_and_kde_subsampling_modes():
     assert r_rnd["kde_subsampling"]["scored_by_kde_hdr"] == 4
 
 
-def test_denominator_reconciliation_validator_fails_on_every_mismatch():
-    """Ensure validate_metric_denominators catches any coverage or denominator inconsistency."""
+def test_denominator_reconciliation_validator_covers_all_metric_invariants():
+    """Verify validate_metric_denominators enforces every coverage partition and metric denominator invariant."""
     valid_base = {
+        "category": VIS_CAMERA_EXCLUDED,
         "total_eligible_targets": 20,
         "cold_start_targets": 2,
         "within_age_window_targets": 12,
@@ -203,30 +253,147 @@ def test_denominator_reconciliation_validator_fails_on_every_mismatch():
         "predicted_targets_all_eligible": 17,
         "explicitly_abstained_all_eligible": 3,
         "infeasible_abstained_targets": 1,
-        "metric_denominators": {"mde_m": 11, "energy_score_m": 11},
+        "infeasible_abstained_targets_all": 2,
+        "fde_natural_end_episodes": 2,
+        "fde_age_window_censored_episodes": 1,
+        "fde_m": 4.2,
+        "step_speed_gt_12mps_rate": 0.0,
+        "gaussian_nll_nats": None,
+        "kde_nll_in_support_nats": 5.2,
+        "hdr_coverage": {"50": 0.6, "80": 0.8, "90": 0.9, "95": 1.0},
+        "point_fov_violation_rate": 0.0,
+        "sample_fov_violation_rate": 0.0,
+        "metric_denominators": {
+            "mde_m": 11,
+            "energy_score_m": 11,
+            "fde_m": 3,
+            "step_speed_gt_12mps_rate": 8,
+            "gaussian_nll_nats": 0,
+            "kde_nll_in_support_nats": 5,
+            "hdr_coverage": 5,
+            "point_fov_violation_rate": 11,
+            "sample_fov_violation_rate": 11,
+        },
         "kde_subsampling": {"eligible_particle_predictions": 11, "scored_by_kde_hdr": 5},
+        "by_horizon": {
+            "1.0": {
+                "count": 4,
+                "mde_es_count": 4,
+                "hdr_count": 2,
+                "hdr_kde_count": 2,
+                "mde_m": 2.0,
+                "hdr_coverage": {"90": 1.0},
+            },
+            "8.0": {
+                "count": 0,
+                "mde_es_count": 0,
+                "hdr_count": 0,
+                "hdr_kde_count": 0,
+                "mde_m": None,
+                "hdr_coverage": {"90": None},
+            },
+        },
+        "calibration_by_age_band": {
+            "(0,1]s": {
+                "count": 5,
+                "mde_es_count": 5,
+                "hdr_count": 2,
+                "hdr_kde_count": 2,
+                "hdr_coverage": {"90": 1.0},
+            },
+            "(1,3]s": {
+                "count": 6,
+                "mde_es_count": 6,
+                "hdr_count": 3,
+                "hdr_kde_count": 3,
+                "hdr_coverage": {"90": 0.67},
+            },
+        },
     }
     validate_metric_denominators(valid_base)  # must pass
 
-    bad1 = {**valid_base, "exceeds_age_window_targets": 5}
+    def _mut_denom(k: str, v: int) -> dict[str, object]:
+        return {**valid_base, "metric_denominators": {**valid_base["metric_denominators"], k: v}}
+
+    # Coverage partitions
     with pytest.raises(ValueError, match="Target partition mismatch"):
-        validate_metric_denominators(bad1)
-
-    bad2 = {**valid_base, "explicitly_abstained_within_age_window": 0}
+        validate_metric_denominators({**valid_base, "exceeds_age_window_targets": 5})
     with pytest.raises(ValueError, match="Age-window prediction partition mismatch"):
-        validate_metric_denominators(bad2)
-
-    bad3 = {**valid_base, "explicitly_abstained_all_eligible": 2}
+        validate_metric_denominators({**valid_base, "explicitly_abstained_within_age_window": 0})
     with pytest.raises(ValueError, match="All-eligible prediction partition mismatch"):
-        validate_metric_denominators(bad3)
+        validate_metric_denominators({**valid_base, "explicitly_abstained_all_eligible": 2})
+    with pytest.raises(ValueError, match="infeasible_abstained_targets"):
+        validate_metric_denominators({**valid_base, "infeasible_abstained_targets": 2})
+    with pytest.raises(ValueError, match="infeasible_abstained_targets_all"):
+        validate_metric_denominators({**valid_base, "infeasible_abstained_targets_all": 4})
 
-    bad4 = {**valid_base, "metric_denominators": {"mde_m": 10, "energy_score_m": 11}}
+    # Core MDE / ES denominators
     with pytest.raises(ValueError, match="MDE denominator"):
-        validate_metric_denominators(bad4)
+        validate_metric_denominators(_mut_denom("mde_m", 10))
+    with pytest.raises(ValueError, match="Energy Score denominator"):
+        validate_metric_denominators(_mut_denom("energy_score_m", 10))
 
-    bad5 = {**valid_base, "kde_subsampling": {"eligible_particle_predictions": 5, "scored_by_kde_hdr": 6}}
+    # FDE & censoring & step-speed denominators
+    with pytest.raises(ValueError, match="FDE denominator"):
+        validate_metric_denominators(_mut_denom("fde_m", 12))
+    with pytest.raises(ValueError, match="FDE censoring partition mismatch"):
+        validate_metric_denominators({**valid_base, "fde_natural_end_episodes": 1})
+    with pytest.raises(ValueError, match="Step-speed denominator"):
+        validate_metric_denominators(_mut_denom("step_speed_gt_12mps_rate", 9))  # exceeds 11 - 3 = 8
+    with pytest.raises(ValueError, match="Step-speed denominator"):
+        validate_metric_denominators({**valid_base, "step_speed_gt_12mps_rate": None})
+
+    # Gaussian NLL, KDE NLL, and HDR coverage consistency
+    with pytest.raises(ValueError, match="Distribution partition mismatch"):
+        validate_metric_denominators({**_mut_denom("gaussian_nll_nats", 1), "gaussian_nll_nats": 4.0})
     with pytest.raises(ValueError, match="KDE scored"):
-        validate_metric_denominators(bad5)
+        validate_metric_denominators({**valid_base, "kde_subsampling": {"eligible_particle_predictions": 5, "scored_by_kde_hdr": 6}})
+    with pytest.raises(ValueError, match="KDE NLL denominator"):
+        validate_metric_denominators(_mut_denom("kde_nll_in_support_nats", 4))
+    with pytest.raises(ValueError, match="HDR coverage denominator"):
+        validate_metric_denominators(_mut_denom("hdr_coverage", 6))
+    with pytest.raises(ValueError, match="HDR denominator"):
+        validate_metric_denominators({**valid_base, "hdr_coverage": {"90": None}})
+
+    # FOV denominators
+    with pytest.raises(ValueError, match="Non-zero point FOV denominator"):
+        validate_metric_denominators(_mut_denom("point_fov_violation_rate", 10))
+    with pytest.raises(ValueError, match="Point FOV denominator"):
+        validate_metric_denominators({**valid_base, "category": VIS_IN_FOV_DETECTOR_MISS})
+    with pytest.raises(ValueError, match="Non-zero sample FOV denominator"):
+        validate_metric_denominators(_mut_denom("sample_fov_violation_rate", 10))
+
+    # Per-horizon and age-band denominators
+    bad_h = {
+        **valid_base,
+        "by_horizon": {**valid_base["by_horizon"], "1.0": {**valid_base["by_horizon"]["1.0"], "hdr_count": 5}},
+    }
+    with pytest.raises(ValueError, match="Horizon 1.0 hdr_count"):
+        validate_metric_denominators(bad_h)
+    bad_h_null = {
+        **valid_base,
+        "by_horizon": {**valid_base["by_horizon"], "8.0": {**valid_base["by_horizon"]["8.0"], "mde_m": 1.5}},
+    }
+    with pytest.raises(ValueError, match="Horizon 8.0 count"):
+        validate_metric_denominators(bad_h_null)
+    bad_b_sum = {
+        **valid_base,
+        "calibration_by_age_band": {
+            **valid_base["calibration_by_age_band"],
+            "(3,5]s": {"count": 2, "mde_es_count": 2, "hdr_count": 0, "hdr_kde_count": 0, "hdr_coverage": {"90": None}},
+        },
+    }
+    with pytest.raises(ValueError, match="Age-band count sum"):
+        validate_metric_denominators(bad_b_sum)
+    bad_b_hdr_sum = {
+        **valid_base,
+        "calibration_by_age_band": {
+            "(0,1]s": {"count": 5, "mde_es_count": 5, "hdr_count": 3, "hdr_kde_count": 3, "hdr_coverage": {"90": 1.0}},
+            "(1,3]s": {"count": 6, "mde_es_count": 6, "hdr_count": 3, "hdr_kde_count": 3, "hdr_coverage": {"90": 0.67}},
+        },
+    }
+    with pytest.raises(ValueError, match="Age-band hdr_count sum"):
+        validate_metric_denominators(bad_b_hdr_sum)
 
 
 # ---- Phase 4: Automated Train/Test Leakage Spy & Cache-Identity Tests ----
@@ -399,4 +566,135 @@ def test_particle_energy_score_and_kde_do_not_truncate_ordered_tail():
     nll_tail_256, _, _, _ = particle_kde_nll_and_hdr(y_tail, ordered_samples, fov, particle_cap=256)
     assert in_sup is True and nll_tail_64 is not None and nll_tail_256 is not None
     assert abs(nll_tail_64 - nll_tail_256) < 0.4, f"KDE tail NLL drifted: {nll_tail_64} vs {nll_tail_256}"
+
+
+# ---- Week 3 QA Closure: FDE Censoring, Gaps, Period Boundaries, Aggregate Denominators & KDE Grid ----
+
+def test_fde_and_step_speed_natural_censored_gap_period_and_denominators():
+    """Verify 0.5 s episode-gap / step-speed semantics and exact natural vs. age-window-censored FDE counts."""
+    assert EPISODE_GAP_THRESHOLD_S == pytest.approx(0.5)
+    assert STEP_SPEED_MAX_DT_S == pytest.approx(0.5)
+
+    poly = np.array([[55.0, 0.0], [105.0, 0.0], [105.0, 68.0], [55.0, 68.0]], dtype=np.float64)
+    records: list[PredictionRecord] = []
+    gt_lookup: dict[tuple[int, int, str], np.ndarray] = {}
+    cam_lookup: dict[tuple[int, int], CameraFrameState] = {}
+
+    def _add(period: int, fid: int, ts: float, age: float, eid: str, pred_x: float, gt_x: float) -> None:
+        cam_lookup[(period, fid)] = _make_static_cam(fid, ts, poly)
+        gt_lookup[(period, fid, eid)] = np.array([gt_x, 34.0], dtype=np.float64)
+        records.append(
+            PredictionRecord(
+                match_id="SYN", period=period, frame_id=fid, timestamp_s=ts, entity_id=eid,
+                horizon_s=age, evidence_age_s=age, visibility_category=VIS_CAMERA_EXCLUDED,
+                method_id="B2_windowed_damped_cv", config_id="test", abstained=False,
+                mean_xy=np.array([pred_x, 34.0], dtype=np.float64),
+                cov_xy=np.diag([4.0, 4.0]),
+                samples_xy=None, sample_weights=None,
+                provenance=CausalProvenance(1, 0, 0, 0.0),
+                distribution_type="gaussian",
+            )
+        )
+
+    # Episode 1 (P1, E1): natural end within 10 s window at ts=0.4 (2 frames, 1 step dt=0.4 <= 0.5, err at end = 1.0 m)
+    _add(1, 0, 0.0, 0.4, "E1", pred_x=10.0, gt_x=10.0)
+    _add(1, 2, 0.4, 0.8, "E1", pred_x=11.0, gt_x=12.0)  # speed = 1.0 / 0.4 = 2.5 m/s <= 12
+
+    # Missing scored sample gap: next P1 E1 frame is at ts=1.2 (dt=0.8 > 0.5) -> splits into Episode 2!
+    # Episode 2 (P1, E1): continues past 10 s age window! Last in-window frame at ts=1.6 (age=10.0, err=3.0 m),
+    # followed by ts=2.0 (age=10.4 > 10.0, dt=0.4 <= 0.5) -> right-censored at age window!
+    _add(1, 6, 1.2, 9.6, "E1", pred_x=20.0, gt_x=20.0)   # jump from 11->20 across 0.8s gap must NOT enter step_speeds!
+    _add(1, 8, 1.6, 10.0, "E1", pred_x=26.0, gt_x=29.0)  # speed = 6.0 / 0.4 = 15.0 m/s > 12! End err = 3.0 m (censored)
+    _add(1, 10, 2.0, 10.4, "E1", pred_x=27.0, gt_x=30.0)  # exceeds max_age_s=10.0
+
+    # Episode 3 (P2, E1): period boundary reusing fid=0,2 and ts=0.0,0.4 -> natural end at ts=0.4 (err=5.0 m)
+    _add(2, 0, 0.0, 0.4, "E1", pred_x=30.0, gt_x=30.0)
+    _add(2, 2, 0.4, 0.8, "E1", pred_x=31.0, gt_x=36.0)  # speed = 1.0 / 0.4 = 2.5 m/s <= 12, End err = 5.0 m (natural)
+
+    res = evaluate_predictions_for_match(records, gt_lookup, cam_lookup, max_age_s=10.0)[VIS_CAMERA_EXCLUDED]
+    assert res["fde_episode_semantics"] == "within_age_window_censored_episode_end"
+    assert res["episode_gap_threshold_s"] == pytest.approx(0.5)
+    assert res["step_speed_max_dt_s"] == pytest.approx(0.5)
+    assert res["within_age_window_targets"] == 6
+    assert res["exceeds_age_window_targets"] == 1
+    assert res["metric_denominators"]["fde_m"] == 3
+    assert res["fde_natural_end_episodes"] == 2
+    assert res["fde_age_window_censored_episodes"] == 1
+    assert res["fde_m"] == pytest.approx((1.0 + 3.0 + 5.0) / 3.0, abs=1e-4)
+    # Exactly 3 adjacent within-window steps (one per episode; gap 0.8 s and period boundary excluded): 1 of 3 > 12 m/s
+    assert res["metric_denominators"]["step_speed_gt_12mps_rate"] == 3
+    assert res["step_speed_gt_12mps_rate"] == pytest.approx(1.0 / 3.0, abs=1e-4)
+
+
+def test_aggregate_match_metrics_reports_hdr_kde_denominators_and_keeps_macro_means():
+    """Verify aggregate_match_metrics preserves match-macro stats while reporting exact MDE/ES vs HDR/KDE counts."""
+    poly = np.array([[55.0, 0.0], [105.0, 0.0], [105.0, 68.0], [55.0, 68.0]], dtype=np.float64)
+    rng = np.random.default_rng(99)
+
+    def _build_match(n_frames: int, err_shift: float) -> dict[str, object]:
+        recs = []
+        gt = {}
+        cam = {}
+        for fid in range(n_frames):
+            ts = fid * 0.4
+            age = 1.0  # hits horizon 1.0 and band (0,1]s
+            cam[(1, fid)] = _make_static_cam(fid, ts, poly)
+            gt[(1, fid, "E1")] = np.array([20.0 + err_shift, 34.0], dtype=np.float64)
+            samps = rng.normal(loc=[20.0, 34.0], scale=1.5, size=(64, 2))
+            recs.append(
+                PredictionRecord(
+                    match_id=f"M_{n_frames}", period=1, frame_id=fid, timestamp_s=ts, entity_id="E1",
+                    horizon_s=age, evidence_age_s=age, visibility_category=VIS_CAMERA_EXCLUDED,
+                    method_id=B4_METHOD_ID, config_id="test", abstained=False,
+                    mean_xy=np.array([20.0, 34.0], dtype=np.float64), cov_xy=np.cov(samps.T),
+                    samples_xy=samps, sample_weights=np.full(64, 1.0 / 64.0),
+                    provenance=CausalProvenance(1, 0, 0, 0.0),
+                    uses_oracle_visibility_category=True,
+                    distribution_type="weighted_particles",
+                    support_margin_m=5.0,
+                )
+            )
+        return evaluate_predictions_for_match(
+            recs, gt, cam, horizons_s=(1.0,), max_age_s=10.0, kde_stride=3, kde_selection_method="systematic_stride"
+        )
+
+    m1 = _build_match(n_frames=6, err_shift=1.0)   # 6 MDE/ES, 2 HDR/KDE, MDE = 1.0
+    m2 = _build_match(n_frames=18, err_shift=3.0)  # 18 MDE/ES, 6 HDR/KDE, MDE = 3.0
+    agg = aggregate_match_metrics([m1, m2], VIS_CAMERA_EXCLUDED)
+
+    # Match-macro MDE mean must be (1.0 + 3.0) / 2 = 2.0 (NOT frame-pooled (6*1 + 18*3)/24 = 2.5!)
+    assert agg["mde_m"]["mean"] == pytest.approx(2.0, abs=1e-4)
+
+    h1 = agg["by_horizon"]["1.0"]
+    assert h1["match_count"] == 2
+    assert h1["total_eligible_predictions"] == 24
+    assert h1["mde_es_count"] == 24
+    assert h1["hdr_kde_count"] == 8
+    assert h1["hdr_selection_methods"] == ["systematic_stride"]
+    assert h1["hdr_subsampling_strides"] == [3]
+    assert h1["mde_mean"] == pytest.approx(2.0, abs=1e-4)
+
+    b1 = agg["calibration_by_age_band"]["(0,1]s"]
+    assert b1["match_count"] == 2
+    assert b1["total_eligible_predictions"] == 24
+    assert b1["mde_es_count"] == 24
+    assert b1["hdr_kde_count"] == 8
+    assert b1["hdr_selection_methods"] == ["systematic_stride"]
+    assert b1["hdr_subsampling_strides"] == [3]
+    assert b1["mde_mean"] == pytest.approx(2.0, abs=1e-4)
+
+
+def test_kde_support_grid_boundary_tiling_properties():
+    """Verify exact cell count, bounds, and documented 0.5 m apron remainder for 105x68 m pitch at 2.5 m step."""
+    pts = _get_support_grid(105.0, 68.0, 5.0, 2.5)
+    # X span 115.0 m = 46 * 2.5 exact; Y span 78.0 m = 31 * 2.5 + 0.5 m omitted strip [72.5, 73.0]
+    assert len(pts) == 46 * 31
+    assert float(np.min(pts[:, 0])) == pytest.approx(-3.75)
+    assert float(np.max(pts[:, 0])) == pytest.approx(108.75)
+    assert float(np.min(pts[:, 1])) == pytest.approx(-3.75)
+    assert float(np.max(pts[:, 1])) == pytest.approx(71.25)
+    grid_area = len(pts) * (2.5 ** 2)
+    declared_area = 115.0 * 78.0
+    assert grid_area == pytest.approx(8912.5)
+    assert declared_area - grid_area == pytest.approx(57.5)
 

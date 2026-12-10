@@ -106,7 +106,7 @@ See `docs/WEEK3_EVALUATION_PROTOCOL.md` for full specifications and audit findin
 - `evaluation/week3_audit.py`: 10-match period/frame identity audit, age-window sensitivity
   (`5/10/15/20 s`), KDE subsampling bias audit, Energy Score MC/particle sensitivity, support-margin,
   KDE grid resolution, and seed stability audits.
-- `evaluation/test_week3_evaluation.py`: 6 deterministic regression and spy-based train/test leakage tests.
+- `evaluation/test_week3_evaluation.py`: 9 deterministic regression, FDE-censoring, KDE-cache, denominator-validator, and spy-based train/test leakage tests.
 
 ## Other tools
 

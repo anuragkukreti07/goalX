@@ -97,24 +97,29 @@ Because approximately half of all `camera_excluded_offscreen` frames occur at ev
 
 ## 5. Metrics, Mathematical Definitions & Exact Denominator Reconciliation
 
-For each match and missingness category (`camera_excluded_offscreen`, `in_fov_detector_miss`), `validate_metric_denominators()` enforces exact reconciliation on every report (failing with `ValueError` on any mismatch):
+For each match and missingness category (`camera_excluded_offscreen`, `in_fov_detector_miss`), `validate_metric_denominators()` enforces exact reconciliation across all coverage partitions and determinable metric denominators on every report (failing with `ValueError` on any mismatch; verified across all `100` stored per-match category reports in `week2_benchmark_results.json`):
 
-1. `total_eligible_targets == within_age_window_targets + exceeds_age_window_targets + cold_start_targets`
-2. `within_age_window_targets == predicted_targets_within_age_window + explicitly_abstained_within_age_window`
-3. `total_eligible_targets == predicted_targets_all_eligible + explicitly_abstained_all_eligible`
-4. `infeasible_abstained_targets <= explicitly_abstained_within_age_window`
-5. `metric_denominators["mde_m"] == metric_denominators["energy_score_m"] == predicted_targets_within_age_window`
-6. `kde_subsampling["scored_by_kde_hdr"] <= kde_subsampling["eligible_particle_predictions"]`
+1. Coverage partitions: `total_eligible_targets == within_age_window_targets + exceeds_age_window_targets + cold_start_targets`; `within_age_window_targets == predicted_targets_within_age_window + explicitly_abstained_within_age_window`; `total_eligible_targets == predicted_targets_all_eligible + explicitly_abstained_all_eligible`; `infeasible_abstained_targets <= explicitly_abstained_within_age_window`; `infeasible_abstained_targets_all <= explicitly_abstained_all_eligible`.
+2. Core point/proper-score denominators: `metric_denominators["mde_m"] == metric_denominators["energy_score_m"] == predicted_targets_within_age_window`.
+3. Episode & step-speed denominators: `0 <= fde_m <= pred_win`, `fde_natural_end_episodes + fde_age_window_censored_episodes == fde_m`, `0 <= step_speed_gt_12mps_rate <= pred_win - fde_m`, and exact zero-vs-null consistency.
+4. Density & HDR denominators: `gaussian_nll_nats + eligible_particle_predictions == pred_win`; `kde_nll_in_support_nats == kde_subsampling["scored_by_kde_hdr"] <= eligible_particle_predictions`; `hdr_coverage` denominator equals `gaussian_nll_nats + kde_nll_in_support_nats` whenever HDRs are computed (and `0` iff `hdr_coverage["90"] is None`).
+5. FOV denominators: `point_fov_violation_rate` and `sample_fov_violation_rate` denominators equal `pred_win` when non-zero, are restricted strictly to `camera_excluded_offscreen`, and match zero-vs-null consistency.
+6. Stratified denominators: every `by_horizon` and `calibration_by_age_band` entry enforces `0 <= hdr_count <= count <= pred_win`, `hdr_count <= hdr_coverage_denom`, `mde_es_count == count`, `hdr_kde_count == hdr_count`, and disjoint age-band sums `sum(count) <= pred_win` and `sum(hdr_count) <= hdr_coverage_denom`.
 
 ### Metric Definitions
 - **MDE (m):** Mean Euclidean error `||mu_t - y_t||_2` over all `predicted_targets_within_age_window`.
-- **FDE (m):** Mean Euclidean error at the final predicted frame of each contiguous off-screen episode grouped by `(period, entity_id)` (gap threshold `<= 1.0 s`).
-- **Energy Score / 2D CRPS (m) — Primary Cross-Family Strictly Proper Score:**
+- **Within-Window (Age-Window-Censored) Episode-End Error (`fde_m`, m):** Mean Euclidean error at the final within-window scored frame of each contiguous off-screen episode grouped strictly by `(period, entity_id)` using **`EPISODE_GAP_THRESHOLD_S = 0.5 s`** (at 5 Hz with `eval_stride = 2`, consecutive scored timestamps are `0.40 s` apart, so `dt > 0.5 s` splits on any missing scored sample `>= 0.80 s`).
+  - **Age-window censoring disclosure (`fde_episode_semantics = "within_age_window_censored_episode_end"`):** Because `fde_m` evaluates within-window records (`evidence_age_s <= max_age_s`), episodes continuing past `10.0 s` have their endpoint right-censored at the age-window boundary rather than the natural end of the off-screen episode. Across the locked `<= 10.0 s` benchmark (`medium_broadcast`, `eval_stride = 2`):
+    - **DFL (7 matches):** `21,680` FDE episodes = `13,722` (`63.3%`) natural episode ends + `7,958` (`36.7%`, range `34.0%–39.0%`) age-window-censored endpoints.
+    - **Metrica (3 matches):** `9,615` FDE episodes = `6,459` (`67.2%`) natural episode ends + `3,156` (`32.8%`, range `30.6%–35.7%`) age-window-censored endpoints.
+  - This metric is therefore **not** an unqualified full-episode FDE; per-match reports expose both `fde_natural_end_episodes` and `fde_age_window_censored_episodes` explicitly.
+- **Energy Score / 2D CRPS (m) — Primary Cross-Family Proper Score:**
   $$\mathrm{ES}(P, y) = \mathbb{E}_{X \sim P}\|X - y\|_2 - \frac{1}{2}\mathbb{E}_{X, X' \sim P}\|X - X'\|_2$$
-  Evaluated with `M = 32` i.i.d. Gaussian Monte Carlo samples for `B1–B3` and `pairwise_cap = 64` evenly spaced quantile indices (`np.linspace(0, M-1, 64, dtype=int)`) over `M = 256` resampled particles for `B4`.
+  - For Gaussian baselines (`B1–B3`), evaluated with `M = 32` i.i.d. Monte Carlo samples.
+  - For particle clouds (`B4`, `m = 256` particles), Term 1 ($\frac{1}{m}\sum_{i=1}^m \|x_i - y\|_2$) is evaluated using the **full** particle array, while Term 2 ($\frac{1}{k(k-1)}\sum_{a \ne b}\|x_{i_a} - x_{i_b}\|_2$) uses a **deterministic evenly spaced subset** (`pairwise_cap = 64`, `np.linspace(0, m - 1, 64, dtype=int)`). This capped calculation is a **deterministic finite-sample approximation** to the full empirical-particle Energy Score (not an unbiased estimator), empirically verified against exact `cap = 256` on `DFL-MAT-J03WMX` Period 1 (`3.6701 m` vs. `3.6822 m`, `-0.012 m`).
 - **Gaussian NLL (nats, `B1–B3` only):** Exact analytical 2D multivariate normal negative log density on $\mathbb{R}^2$.
-- **Truncated KDE NLL (nats, `B4` only):** Silverman-bandwidth isotropic 2D KDE normalized numerically over `Support \ V_t_unclipped` (`Support = [-5, L+5] × [-5, W+5]`, `grid_step = 2.5 m`). **Not comparable to unbounded Gaussian NLL.**
-- **Kinematic Plausibility (`step_speed_gt_12mps_rate`):** Fraction of consecutive predicted steps (`dt <= 1.0 s`) within the same `(period, entity_id)` episode whose predicted mean speed exceeds `12.0 m/s`. With period-scoped grouping, `B1–B3` are `0.03%–0.05%` and `B4` is `0.12%–0.13%`.
+- **Truncated KDE NLL (nats, `B4` only):** Silverman-bandwidth isotropic 2D KDE normalized numerically over `Support \ V_t_unclipped` (`Support = [-5, L+5] × [-5, W+5]`, uniform `grid_step = 2.5 m`; see Section 7.3 for boundary-cell tiling audit). **Not comparable to unbounded Gaussian NLL.**
+- **Kinematic Plausibility (`step_speed_gt_12mps_rate`):** Fraction of consecutive adjacent scored steps (**`0 < dt <= STEP_SPEED_MAX_DT_S = 0.5 s`**) within the same `(period, entity_id)` episode whose predicted mean speed exceeds `12.0 m/s`. With period-scoped grouping, `B1–B3` are `0.03%–0.05%` and `B4` is `0.12%–0.13%`.
 
 ---
 
@@ -140,14 +145,32 @@ For nominal levels $\alpha \in \{0.50, 0.80, 0.90, 0.95\}$, we report:
 | `B4_oracle_conditioned_fov_ablation`* (Trunc. KDE) | `80.9%` (`+30.9 pp`) / `203 m²` | `95.6%` (`+15.6 pp`) / `446 m²` | `98.1%` (`+8.1 pp`) / `607 m²` | `99.0%` (`+4.0 pp`) / `745 m²` |
 
 ### 6.2 Calibration Stratified by Evidence-Age Band (DFL LOMO `camera_excluded_offscreen`, 90% HDR)
-Band boundaries `(0,1]s`, `(1,3]s`, `(3,5]s`, `(5,10]s` partition immediate exit inertia, short tactical runs, medium transition intervals, and long off-screen drift:
+Band boundaries `(0,1]s`, `(1,3]s`, `(3,5]s`, `(5,10]s` partition immediate exit inertia, short tactical runs, medium transition intervals, and long off-screen drift. All rates and areas below are **match-macro means (`N = 7` matches)**; `MDE/ES Count` equals full analytical HDR count for `B1–B3`, whereas `B4` HDR/KDE counts reflect `systematic_stride = 5` subsampling (`20.0%`, verified in Section 7.2):
 
-| Evidence-Age Band (Pooled `N`) | `B1` 90% Cov (`Err`) / Area | `B2` 90% Cov (`Err`) / Area | `B3` 90% Cov (`Err`) / Area | `B4`* 90% Cov (`Err`) / Area |
+| Evidence-Age Band | Matches | MDE/ES & `B1–B3` HDR Count | `B4` HDR/KDE Count (Stride 5) | `B1` 90% Cov (`Err`) / Area | `B2` 90% Cov (`Err`) / Area | `B3` 90% Cov (`Err`) / Area | `B4`* 90% Cov (`Err`) / Area |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `(0, 1] s` | `7` | `51,616` | `10,360` | `99.7%` (`+9.7 pp`) / `73 m²` | `99.5%` (`+9.5 pp`) / `15 m²` | `99.8%` (`+9.8 pp`) / `12 m²` | `99.9%` (`+9.9 pp`) / `49 m²` |
+| `(1, 3] s` | `7` | `87,923` | `17,596` | `92.9%` (`+2.9 pp`) / `257 m²` | `97.9%` (`+7.9 pp`) / `111 m²` | `99.3%` (`+9.3 pp`) / `152 m²` | `99.3%` (`+9.3 pp`) / `160 m²` |
+| `(3, 5] s` | `7` | `70,993` | `14,192` | `82.8%` (`-7.2 pp`) / `505 m²` | `92.7%` (`+2.7 pp`) / `299 m²` | `98.6%` (`+8.6 pp`) / `591 m²` | `97.5%` (`+7.5 pp`) / `471 m²` |
+| `(5, 10] s` | `7` | `125,705` | `25,102` | `78.0%` (`-12.0 pp`) / `920 m²` | `88.0%` (`-2.1 pp`) / `719 m²` | `98.6%` (`+8.6 pp`) / `1,806 m²` | `96.7%` (`+6.7 pp`) / `1,228 m²` |
+| **Sum (`<= 10 s`)** | **`7`** | **`336,237`** | **`67,250`** | — | — | — | — |
+
+### 6.3 Stratified Denominators Across Horizons & Metrica Age Bands (`camera_excluded_offscreen`, `<= 10.0 s`)
+Every aggregate in `aggregate_match_metrics()` reports both `mde_es_count` (full eligible predictions; also `B1–B3` analytical HDR count) and `hdr_kde_count` (`B4` `systematic_stride = 5` KDE/HDR count):
+
+| Stratum (`<= 10.0 s`) | DFL (`7` Matches) MDE/ES Count | DFL `B4` HDR/KDE Count (Stride 5) | Metrica (`3` Matches) MDE/ES Count | Metrica `B4` HDR/KDE Count (Stride 5) |
 |---|---:|---:|---:|---:|
-| `(0, 1] s` (`51,616`) | `99.7%` (`+9.7 pp`) / `73 m²` | `99.5%` (`+9.5 pp`) / `15 m²` | `99.8%` (`+9.8 pp`) / `12 m²` | `99.9%` (`+9.9 pp`) / `49 m²` |
-| `(1, 3] s` (`87,923`) | `92.9%` (`+2.9 pp`) / `257 m²` | `97.9%` (`+7.9 pp`) / `111 m²` | `99.3%` (`+9.3 pp`) / `152 m²` | `99.3%` (`+9.3 pp`) / `160 m²` |
-| `(3, 5] s` (`70,993`) | `82.8%` (`-7.2 pp`) / `505 m²` | `92.7%` (`+2.7 pp`) / `299 m²` | `98.6%` (`+8.6 pp`) / `591 m²` | `97.5%` (`+7.5 pp`) / `471 m²` |
-| `(5, 10] s` (`125,705`) | `78.0%` (`-12.0 pp`) / `920 m²` | `88.0%` (`-2.1 pp`) / `719 m²` | `98.6%` (`+8.6 pp`) / `1,806 m²` | `96.7%` (`+6.7 pp`) / `1,228 m²` |
+| Horizon `0.4 s` | `22,632` | `4,562` | `10,159` | `2,030` |
+| Horizon `1.0 s` | `18,182` | `3,712` | `8,046` | `1,591` |
+| Horizon `2.0 s` | `16,433` | `3,303` | `7,201` | `1,430` |
+| Horizon `3.0 s` | `14,868` | `3,057` | `6,436` | `1,260` |
+| Horizon `5.0 s` | `11,907` | `2,458` | `5,056` | `970` |
+| Horizon `8.0 s` | `8,833` | `1,783` | `3,684` | `763` |
+| Metrica Age Band `(0, 1] s` | — | — | `22,926` | `4,558` |
+| Metrica Age Band `(1, 3] s` | — | — | `38,521` | `7,708` |
+| Metrica Age Band `(3, 5] s` | — | — | `30,124` | `6,048` |
+| Metrica Age Band `(5, 10] s` | — | — | `51,872` | `10,376` |
+| **Metrica Age-Band Sum** | — | — | **`143,443`** | **`28,690`** |
 
 On **`in_fov_detector_miss`** (`72,974` DFL targets within `<= 10 s`, mostly `< 1 s` bursts), all methods are conservative (`B2: 99.0% / 19.3 m²`; `B3 = B4: 99.1% / 20.8 m²`). On **Metrica zero-shot** (`camera_excluded_offscreen`, `<= 10 s`), the same ordering holds (`B1: 84.7% / 363 m²`; `B2: 95.3% / 354 m²`; `B3: 99.5% / 817 m²`; `B4*: 98.7% / 579 m²`).
 
@@ -171,6 +194,16 @@ During the Phase 2C Energy Score sensitivity audit, comparing `pairwise_cap = 48
 | **Support Margin Sensitivity (`B4`)** | `±2.0 m` vs `±5.0 m` (primary) vs `±8.0 m` | `2 m`: `2` OOS, `MDE 4.94 / ES 3.62`, `HDR90 585.9 m²`; `5 m`: `0` OOS, `5.00 / 3.67`, `613.8 m²`; `8 m`: `0` OOS, `5.06 / 3.71`, `646.0 m²` | Smooth monotonic expansion; `±5.0 m` retains `0` off-screen OOS across all 10 matches. |
 | **KDE Grid Resolution (`B4`, stride 5)** | `1.5 m` vs `2.5 m` (primary) vs `4.0 m` | `1.5 m: 5.3508 nats / 604.5 m²`; `2.5 m: 5.4848 nats / 613.8 m²`; `4.0 m: 5.6709 nats / 646.2 m²` | Sensitive to grid step because Silverman bandwidth enforces `h >= 0.75 * grid_step_m`; grid step must stay fixed (`2.5 m`) across comparisons. |
 | **Camera/Dropout Seed Sensitivity** | `3` seeds (`202602`, `202612`, `202622`) | Off-screen `33.00–33.02%`; `B2 ES 3.536–3.556`; `B3 ES 3.786–3.793`; `B4 ES 3.668–3.673` | Variance `<= 0.02 m`; stable. |
+
+### 7.3 KDE Grid Boundary-Integration Audit (`115.0 × 78.0 m` Support vs. `2.5 m` Grid Step)
+All 10 benchmark matches (`7` DFL + `3` Metrica) have pitch dimensions `105.0 × 68.0 m`, giving declared support `[-5, 110] × [-5, 73]` (`115.0 × 78.0 m = 8,970.0 m²`). Under the locked uniform `grid_step_m = 2.5 m` cell-center grid (`_get_support_grid`):
+- **X-axis:** `115.0 / 2.5 = 46` exact uniform cells covering `[-5.0, 110.0]` (`x`-centers `-3.75 .. 108.75`).
+- **Y-axis:** `78.0 / 2.5 = 31.2`, placing `31` uniform cells covering `[-5.0, 72.5]` (`y`-centers `-3.75 .. 71.25`), omitting the final `0.5 m` lower-apron strip `y ∈ [72.5, 73.0]` (`57.5 m² = 0.64%` of declared support area; integrated grid area `1,426 × 6.25 = 8,912.5 m²`).
+- **Consistency & quantified impact:** Both KDE normalization (`sum(p_grid) * cell_area = 1.0`) and HDR area integrate over the exact same uniform cell grid. Direct empirical comparison against exact clipped boundary-cell tiling (`46 × 32 = 1,472` cells, exact `8,970.0 m²` with `0.5 m`-tall 32nd row) on `DFL-MAT-J03WMX` Period 1 (`N = 5,014` stride-5 B4 predictions):
+  - `dNLL = +0.00161 nats` (`5.48530 -> 5.48692`, `+0.029%`)
+  - `dCov_90 = +0.00040` (`0.98245 -> 0.98285`, `+0.04 pp`)
+  - `dArea_90 = +2.31 m²` (`612.97 -> 615.27 m²`, `+0.38%`)
+- Because this boundary remainder is `< 0.002 nats` / `< 0.05 pp` / `< 0.4%` area and confined to the outer `4.5–5.0 m` apron strip, the locked `2.5 m` uniform grid is retained as documented approximation without altering primary Week 2 benchmark outputs.
 
 ---
 
