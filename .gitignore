@@ -39,6 +39,9 @@ vis_frame_*.jpg
 test_detection_output*.jpg
 *.png
 *.jpg
+# Keep curated weekly visual showcase static figures tracked in Git; keep heavy videos/ZIPs local
+!reports/visualizations/*/images/*.png
+reports/visualizations/*/videos/
 # ==============================
 # Videos
 # ==============================

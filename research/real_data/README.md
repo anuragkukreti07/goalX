@@ -118,6 +118,14 @@ See `docs/WEEK4_CONTEXT_AWARE_ESTIMATION.md` for the data/causality audit, formu
 - `evaluation/week4_1_audit.py`: Week 4.1 scientific audit script evaluating `B2`-vs-`TeamOnly` and inter-vote residual dependence, fusion alternatives (`tempered_pog`, `fast_ci`, `corr_inflated`), co-observation selection bias & temporal staleness (`all_history`, `rolling_300s`, `ema_180s`, `ema_60s`), availability-preserving & camera-consistent negative controls (`NC_in_frame_id_swap`, `NC_avail_preserving_*`), camera FOV mass consistency, and 4-policy / synthetic dropout robustness.
 - `evaluation/test_week4_context.py`: 10 deterministic causality, invisible-ball, non-oracle, exact `B2`-fallback, team-shift, period-isolation, split-protocol leakage spy, fusion-mode, EMA/rolling-window, and in-frame ID-swap tests.
 
+## Visual Research Showcase & Output Standard
+
+See `docs/EXPERIMENT_OUTPUT_STANDARD.md` and `reports/visualizations/through-week4/index.html`:
+
+- `visualisation/pitch_theme.py`: reusable GoalX scientific palette, FIFA-proportioned pitch renderer, Gaussian HDR ellipses, PNG+SVG saver, and offline HTML gallery template.
+- `visualisation/generate_through_week4_figures.py`, `visualisation/generate_through_week4_animations.py`, `visualisation/build_showcase_through_week4.py`: generates all 10 PNG/SVG scientific figures, 4 split-screen 1280×720 H.264 MP4 + GIF tracking-based simulated-camera replays, offline `index.html`, `manifest.json`, `README.md`, and shareable ZIP archive.
+- `evaluation/test_showcase_visualizations.py`: automated validation for reusable theme utilities, PNG/SVG dimensions, OpenCV MP4 decoding, GIF previews, offline HTML zero-CDN compliance, manifest provenance, and ZIP integrity.
+
 ## Other tools
 
 - `loaders/download_hf.py`: selected Hugging Face files with Hub size checks.

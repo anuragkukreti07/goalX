@@ -281,7 +281,36 @@ Before training any neural model in Week 5, treat **`B5_team` with exponential f
 
 ---
 
-## 11. Exact Reproduction Commands
+## 11. Visual Outputs
+
+The complete offline visual showcase covering Weeks 0–4.1 lives at:
+
+- **Offline Gallery:** `reports/visualizations/through-week4/index.html`
+- **Provenance Manifest:** `reports/visualizations/through-week4/manifest.json`
+- **Shareable Archive (local, Git-ignored):** `reports/visualizations/GoalX_Visual_Progress_Through_Week4.zip`
+- **Permanent Weekly Standard:** `docs/EXPERIMENT_OUTPUT_STANDARD.md`
+
+Included static figures (`reports/visualizations/through-week4/images/`, PNG + SVG):
+1. `01_main_performance_comparison` — DFL LOMO and Metrica zero-shot comparison (`B2`, Week 4 `B5`, Week 4.1 `corr_inflated` & `ema_60s`).
+2. `02_per_match_improvement` — Paired per-match MDE and Energy Score shifts across all `7/7` DFL and `3/3` Metrica matches.
+3. `03_prediction_horizon_analysis` — Error and Energy Score growth across `0.4–8.0 s` horizons (`B2`, `B3`, `B4*`, `B5`).
+4. `04_uncertainty_calibration` — `50/80/90/95%` HDR calibration curves, sharpness area, and age/teammate-count strata.
+5. `05_coobservation_selection_bias` — Co-visible vs. off-screen offset contraction across all 10 matches, goalkeeper stretch (`16–25 m`), and `J03WMX` targets.
+6. `06_temporal_memory_and_fusion` — Temporal memory (`all_history`, `rolling_300s`, `ema_180s`, `ema_60s`), fusion rules (`tempered_pog`, `corr_inflated`, `fast_ci`), and Audit C 3-way decomposition.
+7. `07_camera_visibility_consistency` — `B2` vs. `B5` FOV violations, predictive mass inside `V_t`, age growth, and accuracy vs. consistency across 4 camera policies.
+8. `08_policy_and_dropout_robustness` — 4-policy and `0%–25%` synthetic detector-dropout robustness on `DFL-MAT-J03WMX`.
+9. `09_failure_cases_pitch_diagrams` — Pitch diagrams for `DFL-OBJ-0002F5`, `goalkeeper:DFL-OBJ-0002DR`, and `DFL-OBJ-J01D1W`.
+10. `10_research_summary_infographic` — Single-page scientific overview infographic through Week 4.1.
+
+Included tracking-based simulated-camera animations (`reports/visualizations/through-week4/videos/`, 1280×720 H.264 MP4 + 640×360 GIF previews, local):
+1. `01_full_pitch_state_reconstruction` — Full-pitch 22-player replay with moving camera frustum (`DFL-OBJ-0002AU`).
+2. `02_coordinated_team_movement` — Coordinated `30.0 m` team shift (`DFL-OBJ-J01APO`, `B2 23.1 m -> B5 2.5 m` end error).
+3. `03_counter_formation_failure` — Individual breakaway regression (`DFL-OBJ-0002F5`, `+6.80 m` regression).
+4. `04_goalkeeper_late_push_failure` — Stationary goalkeeper dragged by attacking teammates (`DFL-OBJ-0002DR`, `+5.15 m` regression).
+
+---
+
+## 12. Exact Reproduction Commands
 
 ```powershell
 # 1. Run Week 4 + Week 4.1 unit, causality, fusion-mode, EMA/rolling-window & control tests (10 tests)

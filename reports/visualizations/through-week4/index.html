@@ -1,0 +1,526 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>GoalX — Visual Progress Through Week 4.1</title>
+<style>
+  :root {
+    --bg: #f8fafc;
+    --surface: #ffffff;
+    --ink: #0f172a;
+    --muted: #475569;
+    --border: #e2e8f0;
+    --accent: #059669;
+    --accent-2: #ea580c;
+    --navy: #0f172a;
+    --warn-bg: #fffbeb;
+    --warn-border: #f59e0b;
+    --warn-ink: #78350f;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    background: var(--bg);
+    color: var(--ink);
+    line-height: 1.55;
+  }
+  header.hero {
+    background: linear-gradient(135deg, #0f172a 0%, #1e293b 65%, #134e4a 100%);
+    color: #f8fafc;
+    padding: 2.6rem 1.5rem 2.2rem;
+    border-bottom: 4px solid var(--accent);
+  }
+  .container { max-width: 1360px; margin: 0 auto; padding: 0 1.25rem; }
+  .hero h1 { margin: 0 0 0.4rem; font-size: 2.05rem; letter-spacing: -0.02em; }
+  .hero .subtitle { color: #cbd5e1; font-size: 1.05rem; max-width: 960px; margin: 0 0 1rem; }
+  .meta-row { display: flex; flex-wrap: wrap; gap: 0.75rem; font-size: 0.84rem; color: #94a3b8; }
+  .meta-row code { background: rgba(255,255,255,0.1); color: #e2e8f0; padding: 0.12rem 0.45rem; border-radius: 4px; }
+  nav.toc {
+    position: sticky; top: 0; z-index: 30;
+    background: rgba(255,255,255,0.96);
+    border-bottom: 1px solid var(--border);
+    backdrop-filter: blur(6px);
+  }
+  nav.toc .inner {
+    max-width: 1360px; margin: 0 auto; padding: 0.65rem 1.25rem;
+    display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: center;
+  }
+  nav.toc a {
+    text-decoration: none; color: #334155; font-size: 0.88rem; font-weight: 600;
+    padding: 0.25rem 0.55rem; border-radius: 6px;
+  }
+  nav.toc a:hover { background: #ecfdf5; color: #047857; }
+  .caveat {
+    margin: 1.4rem 0; padding: 1rem 1.2rem;
+    background: var(--warn-bg); border-left: 4px solid var(--warn-border);
+    border-radius: 6px; color: var(--warn-ink); font-size: 0.93rem;
+  }
+  .kpi-grid {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 1rem; margin: 1.4rem 0 1.8rem;
+  }
+  .kpi-card {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+    padding: 1rem 1.15rem; box-shadow: 0 1px 3px rgba(15,23,42,0.05);
+  }
+  .kpi-label { font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); font-weight: 700; }
+  .kpi-value { font-size: 1.5rem; font-weight: 800; color: var(--navy); margin: 0.2rem 0; }
+  .kpi-sub { font-size: 0.83rem; color: var(--muted); }
+  .overview-box {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+    padding: 1.25rem 1.5rem; margin-bottom: 2rem;
+  }
+  .overview-box h2 { margin-top: 0; font-size: 1.25rem; }
+  .overview-box ul { margin: 0.4rem 0 0; padding-left: 1.25rem; }
+  .overview-box li { margin-bottom: 0.45rem; }
+  .section { margin: 2.4rem 0; scroll-margin-top: 3.6rem; }
+  .section-head { margin-bottom: 1rem; border-bottom: 2px solid var(--border); padding-bottom: 0.45rem; }
+  .section-head h2 { margin: 0 0 0.25rem; font-size: 1.4rem; color: var(--navy); }
+  .section-head p { margin: 0; color: var(--muted); font-size: 0.95rem; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(560px, 1fr)); gap: 1.35rem; }
+  .grid-single { grid-template-columns: 1fr; }
+  .card {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+    padding: 1.1rem 1.2rem; box-shadow: 0 2px 6px rgba(15,23,42,0.05);
+    display: flex; flex-direction: column; gap: 0.75rem;
+  }
+  .card-wide { grid-column: 1 / -1; }
+  .card-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+  .card-header h3 { margin: 0; font-size: 1.08rem; color: var(--navy); }
+  .badges { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+  .badge {
+    font-size: 0.72rem; font-weight: 700; padding: 0.16rem 0.5rem; border-radius: 999px;
+    letter-spacing: 0.02em; text-transform: uppercase;
+  }
+  .badge-bench { background: #dcfce7; color: #166534; }
+  .badge-audit { background: #dbeafe; color: #1e40af; }
+  .badge-sim { background: #fef3c7; color: #92400e; }
+  .badge-gt { background: #fee2e2; color: #991b1b; }
+  .media-wrap {
+    background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .media-wrap img { width: 100%; height: auto; display: block; }
+  .video-wrap { background: #0f172a; }
+  .video-wrap video { width: 100%; max-height: 640px; display: block; }
+  .asset-links { display: flex; flex-wrap: wrap; gap: 0.85rem; font-size: 0.85rem; }
+  .asset-links a { color: #047857; font-weight: 600; text-decoration: none; }
+  .asset-links a:hover { text-decoration: underline; }
+  .gif-preview { font-size: 0.85rem; color: var(--muted); }
+  .gif-preview summary { cursor: pointer; font-weight: 600; color: #334155; }
+  .gif-preview img { width: 100%; max-width: 720px; margin-top: 0.6rem; border-radius: 6px; border: 1px solid var(--border); }
+  .caption { margin: 0; font-size: 0.92rem; color: #1e293b; }
+  .provenance {
+    font-size: 0.8rem; color: var(--muted); background: #f8fafc;
+    border: 1px solid #e2e8f0; border-radius: 6px; padding: 0.55rem 0.75rem;
+  }
+  pre.code-block {
+    background: #0f172a; color: #e2e8f0; padding: 1rem 1.2rem; border-radius: 8px;
+    overflow-x: auto; font-size: 0.84rem; line-height: 1.5;
+  }
+  footer {
+    margin-top: 3rem; padding: 1.6rem 1.25rem; background: #0f172a; color: #94a3b8; font-size: 0.85rem;
+  }
+  @media (max-width: 680px) {
+    .grid { grid-template-columns: 1fr; }
+    .hero h1 { font-size: 1.55rem; }
+  }
+</style>
+</head>
+<body>
+<header class="hero">
+  <div class="container">
+    <h1>GoalX — Visual Progress Through Week 4.1</h1>
+    <p class="subtitle">Probabilistic off-screen football player state estimation from a moving broadcast camera: cumulative visual evidence from full-pitch tracking foundation through Week 4.1 scientific audits.</p>
+    <div class="meta-row">
+      <span>Branch: <code>feat/offscreen-research</code></span>
+      <span>Source Commit: <code>f7969505407ae00e507cd16bf12d9a23fc450cfa</code></span>
+      <span>Generated: <code>2026-12-10 15:13 UTC</code></span>
+      <span>Offline Self-Contained Gallery (Zero CDN)</span>
+    </div>
+  </div>
+</header>
+
+<nav class="toc">
+  <div class="inner">
+    <a href="#executive-summary">Summary</a>
+<a href="#pitch-animations">Pitch Videos</a>
+<a href="#benchmark-performance">Benchmark Results</a>
+<a href="#scientific-audits">Week 4.1 Audits</a>
+<a href="#consistency-robustness-failures">Consistency &amp; Failures</a>
+    <a href="#reproducibility">Reports &amp; Reproducibility</a>
+  </div>
+</nav>
+
+<main class="container">
+  <div class="caveat"><strong>Scientific &amp; Simulation Notice:</strong> All camera frustums and detector dropouts shown in this showcase are synthetic projective-camera simulations applied to real DFL/IDSSE (7 matches) and Metrica Sports (3 matches) optical tracking data — NOT real broadcast video footage. Hidden player ground-truth overlays (gold stars / dotted trails) are strictly evaluation-only and unavailable to the estimators. Persistent track IDs and clean team IDs remain assumed through Week 4.1; no population-level statistical significance is claimed from N = 7 DFL and N = 3 Metrica matches.</div>
+
+  <div class="kpi-grid"><div class="kpi-card">
+          <div class="kpi-label">DFL LOMO (7/7 Matches)</div>
+          <div class="kpi-value">4.81 → 4.17 m</div>
+          <div class="kpi-sub">MDE (B2 → B5 W4) | ES 3.55 → 3.09 m | W4.1 EMA-60s: 4.10 m</div>
+        </div>
+<div class="kpi-card">
+          <div class="kpi-label">Metrica Zero-Shot (3/3)</div>
+          <div class="kpi-value">4.18 → 3.66 m</div>
+          <div class="kpi-sub">Zero Metrica tuning | ES 3.16 → 2.74 m | W4.1 EMA-60s: 3.58 m</div>
+        </div>
+<div class="kpi-card">
+          <div class="kpi-label">90% HDR Sharpness</div>
+          <div class="kpi-value">363 → 283 m²</div>
+          <div class="kpi-sub">DFL −22.1% tighter at 94.3% cov (Metrica: 354 → 272 m²)</div>
+        </div>
+<div class="kpi-card">
+          <div class="kpi-label">Audit B Viewport Bias</div>
+          <div class="kpi-value">20.0 m GK shift</div>
+          <div class="kpi-sub">Co-observed pairs contract separation (+9.5–12.3 m outfield, +14.7–24.0 m GK stretch off-screen)</div>
+        </div>
+<div class="kpi-card">
+          <div class="kpi-label">Audit D FOV Consistency</div>
+          <div class="kpi-value">7.7% pt / 15.9% samp</div>
+          <div class="kpi-sub">Non-oracle B5 vs B2 (3.6% / 12.8%); motivates Week 5 soft visibility filter</div>
+        </div></div>
+
+  <div class="overview-box">
+    <h2>Research Narrative Through Week 4.1</h2>
+    <ul><li><strong>Week 1 — Verified Full-Pitch Foundation:</strong> Acquired and normalized 7 DFL/IDSSE and 3 Metrica Sports full-pitch optical tracking matches into a canonical 105×68 m schema with strict streaming validation.</li>
+<li><strong>Week 2 &amp; 3 — Projective Camera Simulator, Kinematic Baselines &amp; Leakage Protocol:</strong> Built a causal projective broadcast camera frustum (4 policies), 4-class visibility taxonomy, training-free B0–B4 ladder (with B2 damped CV strongest practically and B4 explicitly labeled an oracle-conditioned ablation), and period-scoped evaluation protocol.</li>
+<li><strong>Week 4 — Context-Aware B5 Team-Shape Estimation:</strong> Introduced a strictly causal, non-oracle, provider-role-free teammate relative-offset voting estimator fused with B2. Improved MDE, FDE, Energy Score, NLL, and 90% HDR sharpness on <strong>10/10 held-out matches</strong> (7/7 DFL LOMO + 3/3 Metrica zero-shot) without neural training.</li>
+<li><strong>Week 4.1 — Scientific Audit &amp; Robustness Validation:</strong> Proved that B5 is an approximate generalized Product-of-Gaussians (not an exact Bayesian posterior), discovered large co-observation viewport selection bias (+9.5–12.3 m outfield / +14.7–24.0 m goalkeeper stretch), validated causal exponential forgetting (EMA-60s), decomposed B5's gain via availability-preserving controls (~40% zone shrinkage, ~40% live anonymous team block, ~20% role-specific ID), and exposed non-oracle FOV violations and counter-formation/goalkeeper failure modes.</li></ul>
+  </div>
+
+  <section id="executive-summary" class="section">
+              <div class="section-head">
+                <h2>1. Research Overview Infographic</h2>
+                <p>A single-page scientific synthesis of GoalX from data foundation through Week 4.1 audits.</p>
+              </div>
+              <div class="grid grid-single">
+                <article class="card card-wide">
+                  <div class="card-header">
+                    <h3>GoalX Scientific Research Summary Infographic (Weeks 0 → 4.1)</h3>
+                    <div class="badges"><span class="badge badge-bench">W2 + W4 + W4.1</span> <span class="badge badge-sim">Synthetic Camera</span></div>
+                  </div>
+                  
+                <div class="media-wrap">
+                  <a href="images/10_research_summary_infographic.png" target="_blank" title="Open full-resolution PNG">
+                    <img src="images/10_research_summary_infographic.png" alt="GoalX Scientific Research Summary Infographic (Weeks 0 → 4.1)" loading="lazy" />
+                  </a>
+                </div>
+                <div class="asset-links">
+                  <a href="images/10_research_summary_infographic.png" target="_blank">Open PNG</a>
+                  <a href="images/10_research_summary_infographic.svg" target="_blank">Open SVG (Vector)</a>
+                </div>
+                  <p class="caption">Single-page scientific summary of GoalX&#x27;s progression through Week 4.1, showing the observability challenge, baseline Energy Score progression, B5 team-shape gains, Audit C&#x27;s 3-component mechanism decomposition, Week 4.1 bias/staleness discoveries, and explicit limitations entering Week 5.</p>
+                  <div class="provenance"><strong>Provenance:</strong> Sources: week2_benchmark_results.json, week4_benchmark_results.json, week4_1_audit_results.json | Split: DFL 7-match LOMO + Metrica 3-match zero-shot | Policy: medium_broadcast | GT shown: Metrics only</div>
+                </article>
+              </div>
+            </section><section id="pitch-animations" class="section">
+              <div class="section-head">
+                <h2>2. Tracking-Based Simulated-Camera Football-Pitch Replays</h2>
+                <p>Watch the moving projective broadcast frustum, visible detections, B2 vs. B5 off-screen estimates, uncertainty ellipses, and candid failure cases on real DFL-MAT-J03WMX Period 2 tracking sequences (1280×720, 5 fps = 1.0× real-time).</p>
+              </div>
+              <div class="grid ">
+                <article class="card ">
+                  <div class="card-header">
+                    <h3>Animation 1: Full-Pitch State Reconstruction &amp; Camera Exit</h3>
+                    <div class="badges"><span class="badge badge-sim">Simulated Camera Replay</span> <span class="badge badge-gt">Eval-Only GT Overlay</span></div>
+                  </div>
+                  
+                <div class="media-wrap video-wrap">
+                  <video controls preload="metadata" playsinline poster="videos/01_full_pitch_state_reconstruction_poster.png">
+                    <source src="videos/01_full_pitch_state_reconstruction.mp4" type="video/mp4" />
+                    Your browser does not support HTML5 MP4 video. Open the GIF preview below.
+                  </video>
+                </div>
+                <div class="asset-links">
+                  <a href="videos/01_full_pitch_state_reconstruction.mp4" target="_blank">Open MP4 (17.2 s, 1280×720, 5 fps (1.0× real-time))</a>
+                  <a href="videos/01_full_pitch_state_reconstruction.gif" target="_blank">Open GIF Preview</a>
+                </div>
+                
+                    <details class="gif-preview">
+                      <summary>Show lightweight GIF preview (fallback if video codec is unavailable)</summary>
+                      <img src="videos/01_full_pitch_state_reconstruction.gif" alt="Animation 1: Full-Pitch State Reconstruction &amp; Camera Exit GIF preview" loading="lazy" />
+                    </details>
+                  <p class="caption">Full 22-player pitch view: as the camera pans away from target 0002AU, B2 stalls near exit while B5 follows the moving team block (MDE 13.96 → 6.32 m). Yellow star/dotted trail = evaluation-only ground truth (unavailable to estimators). Tracking-based simulated-camera replay (not real broadcast video).</p>
+                  <div class="provenance"><strong>Provenance:</strong> Sequence: DFL-MAT-J03WMX Period 2 (1142.0–1159.0 s, target 0002AU) | Policy: medium_broadcast | Method: B2_windowed_damped_cv vs B5_team_shape_context (W4 ref)</div>
+                </article><article class="card ">
+                  <div class="card-header">
+                    <h3>Animation 2: Coordinated Team Movement (Why Team Context Works)</h3>
+                    <div class="badges"><span class="badge badge-sim">Simulated Camera Replay</span> <span class="badge badge-gt">Eval-Only GT Overlay</span></div>
+                  </div>
+                  
+                <div class="media-wrap video-wrap">
+                  <video controls preload="metadata" playsinline poster="videos/02_coordinated_team_movement_poster.png">
+                    <source src="videos/02_coordinated_team_movement.mp4" type="video/mp4" />
+                    Your browser does not support HTML5 MP4 video. Open the GIF preview below.
+                  </video>
+                </div>
+                <div class="asset-links">
+                  <a href="videos/02_coordinated_team_movement.mp4" target="_blank">Open MP4 (16.2 s, 1280×720, 5 fps (1.0× real-time))</a>
+                  <a href="videos/02_coordinated_team_movement.gif" target="_blank">Open GIF Preview</a>
+                </div>
+                
+                    <details class="gif-preview">
+                      <summary>Show lightweight GIF preview (fallback if video codec is unavailable)</summary>
+                      <img src="videos/02_coordinated_team_movement.gif" alt="Animation 2: Coordinated Team Movement (Why Team Context Works) GIF preview" loading="lazy" />
+                    </details>
+                  <p class="caption">Coordinated team shift: visible teammates move in unison and vote B5 cleanly along the hidden 30 m sprint (B2 end err 23.1 m → B5 end err 2.5 m). Yellow star/dotted trail = evaluation-only ground truth (unavailable to estimators). Tracking-based simulated-camera replay (not real broadcast video).</p>
+                  <div class="provenance"><strong>Provenance:</strong> Sequence: DFL-MAT-J03WMX Period 2 (488.0–504.0 s, target J01APO) | Policy: medium_broadcast | Method: B2_windowed_damped_cv vs B5_team_shape_context (W4 ref)</div>
+                </article><article class="card ">
+                  <div class="card-header">
+                    <h3>Animation 3: Counter-Formation Individual-Run Failure</h3>
+                    <div class="badges"><span class="badge badge-sim">Simulated Camera Replay</span> <span class="badge badge-gt">Eval-Only GT Overlay</span></div>
+                  </div>
+                  
+                <div class="media-wrap video-wrap">
+                  <video controls preload="metadata" playsinline poster="videos/03_counter_formation_failure_poster.png">
+                    <source src="videos/03_counter_formation_failure.mp4" type="video/mp4" />
+                    Your browser does not support HTML5 MP4 video. Open the GIF preview below.
+                  </video>
+                </div>
+                <div class="asset-links">
+                  <a href="videos/03_counter_formation_failure.mp4" target="_blank">Open MP4 (16.2 s, 1280×720, 5 fps (1.0× real-time))</a>
+                  <a href="videos/03_counter_formation_failure.gif" target="_blank">Open GIF Preview</a>
+                </div>
+                
+                    <details class="gif-preview">
+                      <summary>Show lightweight GIF preview (fallback if video codec is unavailable)</summary>
+                      <img src="videos/03_counter_formation_failure.gif" alt="Animation 3: Counter-Formation Individual-Run Failure GIF preview" loading="lazy" />
+                    </details>
+                  <p class="caption">Candid failure case: target breaks 28.2 m against team structure while 9.5 visible teammates pull both B5 (W4) and B5 (EMA-60s) backwards. Yellow star/dotted trail = evaluation-only ground truth (unavailable to estimators). Tracking-based simulated-camera replay (not real broadcast video).</p>
+                  <div class="provenance"><strong>Provenance:</strong> Sequence: DFL-MAT-J03WMX Period 2 (2051.0–2067.0 s, target 0002F5) | Policy: medium_broadcast | Method: B2_windowed_damped_cv vs B5_team_shape_context (W4 ref) + B5_ema_60s (W4.1)</div>
+                </article><article class="card ">
+                  <div class="card-header">
+                    <h3>Animation 4: Goalkeeper Late Attacking Push Failure</h3>
+                    <div class="badges"><span class="badge badge-sim">Simulated Camera Replay</span> <span class="badge badge-gt">Eval-Only GT Overlay</span></div>
+                  </div>
+                  
+                <div class="media-wrap video-wrap">
+                  <video controls preload="metadata" playsinline poster="videos/04_goalkeeper_late_push_failure_poster.png">
+                    <source src="videos/04_goalkeeper_late_push_failure.mp4" type="video/mp4" />
+                    Your browser does not support HTML5 MP4 video. Open the GIF preview below.
+                  </video>
+                </div>
+                <div class="asset-links">
+                  <a href="videos/04_goalkeeper_late_push_failure.mp4" target="_blank">Open MP4 (15.2 s, 1280×720, 5 fps (1.0× real-time))</a>
+                  <a href="videos/04_goalkeeper_late_push_failure.gif" target="_blank">Open GIF Preview</a>
+                </div>
+                
+                    <details class="gif-preview">
+                      <summary>Show lightweight GIF preview (fallback if video codec is unavailable)</summary>
+                      <img src="videos/04_goalkeeper_late_push_failure.gif" alt="Animation 4: Goalkeeper Late Attacking Push Failure GIF preview" loading="lazy" />
+                    </details>
+                  <p class="caption">Candid failure case: 9.3 outfield teammates push upfield while the goalkeeper stays in the penalty area (1.57 m move); rigid offsets drag B5 +10.8 m off target. Yellow star/dotted trail = evaluation-only ground truth (unavailable to estimators). Tracking-based simulated-camera replay (not real broadcast video).</p>
+                  <div class="provenance"><strong>Provenance:</strong> Sequence: DFL-MAT-J03WMX Period 2 (2905.0–2920.0 s, target 0002DR) | Policy: medium_broadcast | Method: B2_windowed_damped_cv vs B5_team_shape_context (W4 ref) + B5_ema_60s (W4.1)</div>
+                </article>
+              </div>
+            </section><section id="benchmark-performance" class="section">
+              <div class="section-head">
+                <h2>3. Main Benchmark Performance, Per-Match Consistency &amp; Horizon Behavior</h2>
+                <p>DFL 7-match LOMO and Metrica 3-match zero-shot results kept strictly separated, with Week 4 primary B5 distinguished from Week 4.1 variants.</p>
+              </div>
+              <div class="grid ">
+                <article class="card card-wide">
+                  <div class="card-header">
+                    <h3>Main Performance Comparison: B2 vs. B5 Family (DFL LOMO &amp; Metrica Zero-Shot)</h3>
+                    <div class="badges"><span class="badge badge-bench">W4 Primary + W4.1 Variants</span> <span class="badge badge-sim">medium_broadcast</span></div>
+                  </div>
+                  
+                <div class="media-wrap">
+                  <a href="images/01_main_performance_comparison.png" target="_blank" title="Open full-resolution PNG">
+                    <img src="images/01_main_performance_comparison.png" alt="Main Performance Comparison: B2 vs. B5 Family (DFL LOMO &amp; Metrica Zero-Shot)" loading="lazy" />
+                  </a>
+                </div>
+                <div class="asset-links">
+                  <a href="images/01_main_performance_comparison.png" target="_blank">Open PNG</a>
+                  <a href="images/01_main_performance_comparison.svg" target="_blank">Open SVG (Vector)</a>
+                </div>
+                  <p class="caption">Match-macro means (± SD across matches) on camera_excluded_offscreen targets (&lt;= 10 s). Week 4 primary B5 improves all six metrics over B2 on both datasets without Metrica tuning; Week 4.1 EMA-60s and train-only corr-inflated variants are shown separately for transparency.</p>
+                  <div class="provenance"><strong>Provenance:</strong> Sources: week2_benchmark_results.json, week4_benchmark_results.json, week4_1_audit_results.json | Split: DFL 7-match LOMO + Metrica 3-match zero-shot | Policy: medium_broadcast | GT shown: Metrics only</div>
+                </article><article class="card ">
+                  <div class="card-header">
+                    <h3>Per-Match Paired Improvement Across All 10 Held-Out Matches</h3>
+                    <div class="badges"><span class="badge badge-bench">10/10 Held-Out Wins</span></div>
+                  </div>
+                  
+                <div class="media-wrap">
+                  <a href="images/02_per_match_improvement.png" target="_blank" title="Open full-resolution PNG">
+                    <img src="images/02_per_match_improvement.png" alt="Per-Match Paired Improvement Across All 10 Held-Out Matches" loading="lazy" />
+                  </a>
+                </div>
+                <div class="asset-links">
+                  <a href="images/02_per_match_improvement.png" target="_blank">Open PNG</a>
+                  <a href="images/02_per_match_improvement.svg" target="_blank">Open SVG (Vector)</a>
+                </div>
+                  <p class="caption">Dumbbell plot of paired per-match MDE and Energy Score shifts from B2 to B5_team_shape_context. Every single held-out match improves (7/7 DFL: -0.39 to -0.90 m MDE; 3/3 Metrica zero-shot: -0.47 to -0.60 m MDE), without claiming population-level significance from N = 10 matches.</p>
+                  <div class="provenance"><strong>Provenance:</strong> Sources: week4_benchmark_results.json | Split: DFL 7-match LOMO + Metrica 3-match zero-shot | Policy: medium_broadcast | GT shown: Metrics only</div>
+                </article><article class="card ">
+                  <div class="card-header">
+                    <h3>Prediction Horizon Analysis (0.4 s to 8.0 s Evidence Age)</h3>
+                    <div class="badges"><span class="badge badge-bench">0.4–8.0 s Horizons</span></div>
+                  </div>
+                  
+                <div class="media-wrap">
+                  <a href="images/03_prediction_horizon_analysis.png" target="_blank" title="Open full-resolution PNG">
+                    <img src="images/03_prediction_horizon_analysis.png" alt="Prediction Horizon Analysis (0.4 s to 8.0 s Evidence Age)" loading="lazy" />
+                  </a>
+                </div>
+                <div class="asset-links">
+                  <a href="images/03_prediction_horizon_analysis.png" target="_blank">Open PNG</a>
+                  <a href="images/03_prediction_horizon_analysis.svg" target="_blank">Open SVG (Vector)</a>
+                </div>
+                  <p class="caption">Match-mean MDE and Energy Score across 0.4–8.0 s off-screen horizons. At short ages (0.4–1.0 s), B2&#x27;s low variance dominates so B5 matches B2; at 3–8 s, observable teammate context cuts DFL 8.0 s MDE by -1.50 m and Metrica 8.0 s MDE by -1.20 m.</p>
+                  <div class="provenance"><strong>Provenance:</strong> Sources: week2_benchmark_results.json, week4_benchmark_results.json | Split: DFL 7-match LOMO + Metrica 3-match zero-shot | Policy: medium_broadcast | GT shown: Metrics only</div>
+                </article>
+              </div>
+            </section><section id="scientific-audits" class="section">
+              <div class="section-head">
+                <h2>4. Week 4.1 Scientific Audits: Calibration, Viewport Bias, Memory &amp; Controls</h2>
+                <p>Stress-testing the statistical assumptions, selection biases, temporal staleness, and negative controls behind B5.</p>
+              </div>
+              <div class="grid ">
+                <article class="card card-wide">
+                  <div class="card-header">
+                    <h3>Co-Observation Viewport Selection Bias (Outfield vs. Goalkeepers Across All 10 Matches)</h3>
+                    <div class="badges"><span class="badge badge-audit">Audit B Central Discovery</span> <span class="badge badge-gt">Eval-Side GT Audit</span></div>
+                  </div>
+                  
+                <div class="media-wrap">
+                  <a href="images/05_coobservation_selection_bias.png" target="_blank" title="Open full-resolution PNG">
+                    <img src="images/05_coobservation_selection_bias.png" alt="Co-Observation Viewport Selection Bias (Outfield vs. Goalkeepers Across All 10 Matches)" loading="lazy" />
+                  </a>
+                </div>
+                <div class="asset-links">
+                  <a href="images/05_coobservation_selection_bias.png" target="_blank">Open PNG</a>
+                  <a href="images/05_coobservation_selection_bias.svg" target="_blank">Open SVG (Vector)</a>
+                </div>
+                  <p class="caption">Players co-observed inside the broadcast camera frustum are systematically closer together than when one exits the frustum (+9.5–12.3 m outfield stretch; +14.7–24.0 m goalkeeper stretch). Goalkeeper 0002DR shows a 24.27 m mean offset shift, directly explaining B5&#x27;s goalkeeper over-pulling failure.</p>
+                  <div class="provenance"><strong>Provenance:</strong> Sources: week4_1_audit_results.json | Split: All 10 benchmark matches (evaluation-side diagnostic only) | Policy: medium_broadcast | GT shown: Yes (eval-only)</div>
+                </article><article class="card ">
+                  <div class="card-header">
+                    <h3>Uncertainty Calibration &amp; Sharpness (50/80/90/95% HDR, Age &amp; Teammate-Count Strata)</h3>
+                    <div class="badges"><span class="badge badge-audit">Audit A Calibration</span></div>
+                  </div>
+                  
+                <div class="media-wrap">
+                  <a href="images/04_uncertainty_calibration.png" target="_blank" title="Open full-resolution PNG">
+                    <img src="images/04_uncertainty_calibration.png" alt="Uncertainty Calibration &amp; Sharpness (50/80/90/95% HDR, Age &amp; Teammate-Count Strata)" loading="lazy" />
+                  </a>
+                </div>
+                <div class="asset-links">
+                  <a href="images/04_uncertainty_calibration.png" target="_blank">Open PNG</a>
+                  <a href="images/04_uncertainty_calibration.svg" target="_blank">Open SVG (Vector)</a>
+                </div>
+                  <p class="caption">Four-panel calibration audit comparing nominal vs. empirical HDR coverage and area. Improved point accuracy does not guarantee exact calibration: short ages (0–3 s) remain over-covered (~98–99.5% at 90% nominal), while 5–10 s hits ~89.6% (PoG) / 88.1% (corr-inflated).</p>
+                  <div class="provenance"><strong>Provenance:</strong> Sources: week2_benchmark_results.json, week4_1_audit_results.json | Split: DFL 7-match LOMO | Policy: medium_broadcast | GT shown: Metrics only</div>
+                </article><article class="card ">
+                  <div class="card-header">
+                    <h3>Temporal Memory, Fusion Alternatives &amp; Availability-Preserving Control Decomposition</h3>
+                    <div class="badges"><span class="badge badge-audit">Audits A, B &amp; C</span></div>
+                  </div>
+                  
+                <div class="media-wrap">
+                  <a href="images/06_temporal_memory_and_fusion.png" target="_blank" title="Open full-resolution PNG">
+                    <img src="images/06_temporal_memory_and_fusion.png" alt="Temporal Memory, Fusion Alternatives &amp; Availability-Preserving Control Decomposition" loading="lazy" />
+                  </a>
+                </div>
+                <div class="asset-links">
+                  <a href="images/06_temporal_memory_and_fusion.png" target="_blank">Open PNG</a>
+                  <a href="images/06_temporal_memory_and_fusion.svg" target="_blank">Open SVG (Vector)</a>
+                </div>
+                  <p class="caption">Three Week 4.1 audits side-by-side: EMA-60s beats stale all-history Welford across both datasets; train-only correlation-aware fusion slightly sharpens tempered PoG while Fast CI over-inflates; and availability-preserving negative controls decompose B5&#x27;s gain into static zone (~40%), live anonymous team block (~40%), and pairwise identity (~20%).</p>
+                  <div class="provenance"><strong>Provenance:</strong> Sources: week2_benchmark_results.json, week4_1_audit_results.json | Split: DFL 7-match LOMO + Metrica 3-match zero-shot | Policy: medium_broadcast | GT shown: Metrics only</div>
+                </article>
+              </div>
+            </section><section id="consistency-robustness-failures" class="section">
+              <div class="section-head">
+                <h2>5. Camera Consistency, Robustness &amp; Candid Failure-Case Pitch Diagrams</h2>
+                <p>Evaluating non-oracle FOV leakage, camera-policy and dropout robustness, and exact pitch trajectories where B5 regresses vs. B2.</p>
+              </div>
+              <div class="grid ">
+                <article class="card ">
+                  <div class="card-header">
+                    <h3>Camera Visibility Consistency &amp; Accuracy vs. FOV-Violation Trade-Off</h3>
+                    <div class="badges"><span class="badge badge-audit">Audit D FOV Trade-Off</span></div>
+                  </div>
+                  
+                <div class="media-wrap">
+                  <a href="images/07_camera_visibility_consistency.png" target="_blank" title="Open full-resolution PNG">
+                    <img src="images/07_camera_visibility_consistency.png" alt="Camera Visibility Consistency &amp; Accuracy vs. FOV-Violation Trade-Off" loading="lazy" />
+                  </a>
+                </div>
+                <div class="asset-links">
+                  <a href="images/07_camera_visibility_consistency.png" target="_blank">Open PNG</a>
+                  <a href="images/07_camera_visibility_consistency.svg" target="_blank">Open SVG (Vector)</a>
+                </div>
+                  <p class="caption">Quantifies the accuracy-vs-FOV-consistency trade-off: B5 cuts MDE substantially across all 4 camera policies, but its point FOV violation rate rises from 3.6% (B2) to 7.7% (B5), reaching 9.8–15.8% at 5–10 s evidence age, motivating a non-oracle soft negative-detection likelihood in Week 5.</p>
+                  <div class="provenance"><strong>Provenance:</strong> Sources: week2_benchmark_results.json, week4_benchmark_results.json, week4_1_audit_results.json | Split: DFL LOMO + Metrica zero-shot + J03WMX policy audit | Policy: medium_broadcast (+ 4 policies on J03WMX) | GT shown: Metrics only</div>
+                </article><article class="card ">
+                  <div class="card-header">
+                    <h3>Camera-Policy &amp; Synthetic Detector-Dropout Robustness (DFL-MAT-J03WMX)</h3>
+                    <div class="badges"><span class="badge badge-audit">Audit F Robustness</span></div>
+                  </div>
+                  
+                <div class="media-wrap">
+                  <a href="images/08_policy_and_dropout_robustness.png" target="_blank" title="Open full-resolution PNG">
+                    <img src="images/08_policy_and_dropout_robustness.png" alt="Camera-Policy &amp; Synthetic Detector-Dropout Robustness (DFL-MAT-J03WMX)" loading="lazy" />
+                  </a>
+                </div>
+                <div class="asset-links">
+                  <a href="images/08_policy_and_dropout_robustness.png" target="_blank">Open PNG</a>
+                  <a href="images/08_policy_and_dropout_robustness.svg" target="_blank">Open SVG (Vector)</a>
+                </div>
+                  <p class="caption">B5_team_shape_context outperforms B2 across all 4 camera policies (largest gains under tight_follow where 46% of players are off-screen) and degrades smoothly under 0%–25% synthetic detector dropout while widening its relative advantage over B2.</p>
+                  <div class="provenance"><strong>Provenance:</strong> Sources: week4_1_audit_results.json | Split: J03WMX robustness stress test (locked Week 4 params) | Policy: tight_follow, medium_broadcast, high_lag_broadcast, wide_tactical | GT shown: Metrics only</div>
+                </article><article class="card card-wide">
+                  <div class="card-header">
+                    <h3>Documented Failure-Case Pitch Diagrams (0002F5, 0002DR, J01D1W)</h3>
+                    <div class="badges"><span class="badge badge-gt">Eval-Only GT Overlay</span> <span class="badge badge-sim">DFL-MAT-J03WMX P2</span></div>
+                  </div>
+                  
+                <div class="media-wrap">
+                  <a href="images/09_failure_cases_pitch_diagrams.png" target="_blank" title="Open full-resolution PNG">
+                    <img src="images/09_failure_cases_pitch_diagrams.png" alt="Documented Failure-Case Pitch Diagrams (0002F5, 0002DR, J01D1W)" loading="lazy" />
+                  </a>
+                </div>
+                <div class="asset-links">
+                  <a href="images/09_failure_cases_pitch_diagrams.png" target="_blank">Open PNG</a>
+                  <a href="images/09_failure_cases_pitch_diagrams.svg" target="_blank">Open SVG (Vector)</a>
+                </div>
+                  <p class="caption">Three documented regressions of B5 vs. B2 on DFL-MAT-J03WMX Period 2: an unobservable counter-formation solo sprint (0002F5), a stationary goalkeeper over-pulled by attacking teammates (0002DR), and a stationary weak-side outlier where EMA-60s partially mitigates stale all-half offsets (J01D1W).</p>
+                  <div class="provenance"><strong>Provenance:</strong> Sources: week4_benchmark_results.json, week4_1_audit_results.json, cache_5hz/DFL-MAT-J03WMX P2 | Split: DFL-MAT-J03WMX held-out diagnostic episodes | Policy: medium_broadcast | GT shown: Yes (eval-only)</div>
+                </article>
+              </div>
+            </section>
+
+  <section id="reproducibility" class="section">
+    <div class="section-head">
+      <h2>Underlying Reports, Provenance &amp; Regeneration</h2>
+      <p>Every figure and video in this showcase is generated directly from validated benchmark/audit JSON outputs and normalized 5 Hz tracking caches (see <code>manifest.json</code>).</p>
+    </div>
+    <div class="overview-box">
+      <h3>Authoritative Research Reports &amp; Outputs</h3>
+      <ul><li><code>docs/WEEK2_SIMULATOR_AND_BASELINES.md</code> — Projective camera simulator, visibility taxonomy, and B0–B4 kinematic baseline ladder.</li>
+<li><code>docs/WEEK3_EVALUATION_PROTOCOL.md</code> — Period-scoped evaluation keys, HDR calibration audit, FDE boundary censoring, and leakage protocol.</li>
+<li><code>docs/WEEK4_CONTEXT_AWARE_ESTIMATION.md</code> — Causal data audit, B5 team-shape &amp; ball context baselines, and failure-case analysis.</li>
+<li><code>docs/WEEK4_1_B5_SCIENTIFIC_AUDIT.md</code> — Audits A–F: fusion dependence, co-observation selection bias, EMA staleness, availability-preserving controls, FOV consistency, and robustness.</li>
+<li><code>docs/EXPERIMENT_OUTPUT_STANDARD.md</code> — Permanent GoalX weekly visual &amp; provenance output standard.</li></ul>
+      <h3>Exact Showcase Regeneration Commands</h3>
+      <pre class="code-block"># 1. Regenerate the complete through-Week-4.1 showcase (PNG + SVG + MP4 + GIF + HTML + manifest + ZIP)
+.\.venv312\Scripts\python.exe research/real_data/visualisation/build_showcase_through_week4.py
+
+# 2. Validate showcase artifacts, dimensions, MP4 decoding, and HTML references
+.\.venv312\Scripts\python.exe -m pytest -v research/real_data/evaluation/test_showcase_visualizations.py</pre>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="container">
+    GoalX Visual Research Showcase &mdash; Generated programmatically from verified DFL/IDSSE (7 matches) and Metrica Sports (3 matches) tracking benchmarks. All hidden ground-truth overlays in animations and pitch diagrams are strictly evaluation-only.
+  </div>
+</footer>
+</body>
+</html>
