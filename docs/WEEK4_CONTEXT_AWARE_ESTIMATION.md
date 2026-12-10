@@ -43,7 +43,7 @@ Adapting role-anchored team-centroid voting (Choi et al., 2026) to eliminate sta
    $$\mu_{\text{team}, d}(t) = \sum_j \tilde{w}_{ij, d}\,\hat{p}_{i \leftarrow j, d}(t)$$
    $$v_{\text{team}, d}(t) = \underbrace{\sum_j \tilde{w}_{ij, d}\,\hat{v}_{ij, d}(t)}_{\text{irreducible pair variance}} + \underbrace{\sum_j \tilde{w}_{ij, d}(\hat{p}_{i \leftarrow j, d}(t) - \mu_{\text{team}, d}(t))^2}_{\text{inter-teammate disagreement}} + \underbrace{\frac{\sigma^2_{\text{few}}}{K}}_{\text{small-team penalty}}$$
    Preserving irreducible pair variance prevents covariance collapse even when $K = 8$ correlated teammates are visible.
-3. **Bayesian Gaussian Precision Fusion with `B2`:**
+3. **Generalized / Tempered Product-of-Gaussians (PoG) Fusion with `B2` *(approximate fusion rule, not an exact Bayesian posterior; see `docs/WEEK4_1_B5_SCIENTIFIC_AUDIT.md` for empirical dependence and calibration analysis)*:**
    $$P_{\text{B5}, d}(t) = \frac{1}{v_{\text{B2}}(t)} + \frac{\lambda_{\text{team}}}{v_{\text{team}, d}(t)}, \qquad \mu_{\text{B5}, d}(t) = \frac{\mu_{\text{B2}, d}(t)/v_{\text{B2}}(t) + \lambda_{\text{team}}\mu_{\text{team}, d}(t)/v_{\text{team}, d}(t)}{P_{\text{B5}, d}(t)}, \qquad \Sigma_{\text{B5}}(t) = \mathrm{diag}\!\left(P_{\text{B5}, x}^{-1}, P_{\text{B5}, y}^{-1}\right)$$
    - At short horizons (`0.4–1.0 s`), $v_{\text{B2}}$ is tiny so `B5` automatically preserves `B2`'s short-term velocity accuracy.
    - At long horizons (`3–10 s`), $v_{\text{B2}}$ grows quadratically so `B5` smoothly shifts weight toward the observed team block while sharpening uncertainty honestly.
@@ -51,7 +51,7 @@ Adapting role-anchored team-centroid voting (Choi et al., 2026) to eliminate sta
 ### 3.2 Ablations & Strict Negative Controls
 - **`B5_ball_delta_ablation`:** Fuses `B2` with bounded camera-masked ball displacement $\Delta b = \mathrm{clip}(b(t) - b(t_{\text{exit}}), \pm 35\text{ m})$ scaled by $[\gamma_{bx}, \gamma_{by}]$ ONLY when both current and exit ball observations are fresh (`<= 1.0 s`), with staleness-growing variance and exact `B2` fallback when the ball is invisible/stale.
 - **`B5_team_ball_combined`:** Fuses `B2` + `Team` + `BallDelta` jointly via precision fusion.
-- **`NC_shuffled_team` & `NC_shuffled_ball`:** Identical `B5` code and parameters with teammate or ball frames temporally permuted within each period while preserving each target player's own true causal observations (`B2` branch unchanged), isolating true dynamic contextual information from generic shrinkage.
+- **`NC_shuffled_team` & `NC_shuffled_ball` *(diagnostic temporal perturbations)*:** Identical `B5` code and parameters with teammate or ball frames temporally permuted within each period while preserving each target player's own true causal observations (`B2` branch unchanged). Note (Week 4.1 Audit C): permuting full arrays also permutes `NaN` availability masks and breaks camera consistency; see `docs/WEEK4_1_B5_SCIENTIFIC_AUDIT.md` for stricter availability-preserving (`NC_avail_preserving_team_shuffle`, `NC_avail_preserving_ball_shuffle`) and camera-consistent (`NC_in_frame_id_swap`) negative controls.
 
 ---
 

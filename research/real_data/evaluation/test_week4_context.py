@@ -391,3 +391,184 @@ def test_week4_split_protocol_zero_train_test_or_metrica_leakage():
     assert set(f_b[1]) == set(fortuna_ids)
     assert "B5_team_vs_B2" in out["dfl_lomo_paired_comparisons"]
     assert "B5_team_vs_NC_shuffled_team" in out["metrica_zero_shot_paired_comparisons"]
+
+
+def test_b5_fusion_modes_fast_ci_and_corr_inflated_mathematical_invariants():
+    """Verify Fast CI conservatism, corr_inflated monotonicity in rho, rho=0 equivalence to PoG, and B2 fallback."""
+    fids, ts, eids, tids, _, obs_xy, cats, _ = _make_synthetic_team_shift_scene(t_len=35)
+    emit_p0 = np.zeros((35, 5), dtype=bool)
+    emit_p0[15:, 0] = True
+    b2_cfg = B2Config(window_s=0.6, damping_gamma=0.35, q_pos_m2ps2=0.6)
+
+    cfg_pog = B5Config(b2=b2_cfg, use_team_context=True, use_ball_context=False, fusion_mode="tempered_pog")
+    cfg_ci = B5Config(b2=b2_cfg, use_team_context=True, use_ball_context=False, fusion_mode="fast_ci")
+    cfg_corr0 = B5Config(
+        b2=b2_cfg, use_team_context=True, use_ball_context=False,
+        fusion_mode="corr_inflated", residual_corr_x=0.0, residual_corr_y=0.0,
+    )
+    cfg_corr_pos = B5Config(
+        b2=b2_cfg, use_team_context=True, use_ball_context=False,
+        fusion_mode="corr_inflated", residual_corr_x=0.5, residual_corr_y=0.4,
+    )
+
+    recs_pog = run_b5_context_aware(
+        match_id="SYN", period=1, frame_ids=fids, timestamps_s=ts, entity_ids=eids, team_ids=tids,
+        obs_xy=obs_xy, visibility_categories=cats, cfg=cfg_pog, emit_mask=emit_p0,
+    )
+    recs_ci = run_b5_context_aware(
+        match_id="SYN", period=1, frame_ids=fids, timestamps_s=ts, entity_ids=eids, team_ids=tids,
+        obs_xy=obs_xy, visibility_categories=cats, cfg=cfg_ci, emit_mask=emit_p0,
+    )
+    recs_corr0 = run_b5_context_aware(
+        match_id="SYN", period=1, frame_ids=fids, timestamps_s=ts, entity_ids=eids, team_ids=tids,
+        obs_xy=obs_xy, visibility_categories=cats, cfg=cfg_corr0, emit_mask=emit_p0,
+    )
+    recs_corr_pos = run_b5_context_aware(
+        match_id="SYN", period=1, frame_ids=fids, timestamps_s=ts, entity_ids=eids, team_ids=tids,
+        obs_xy=obs_xy, visibility_categories=cats, cfg=cfg_corr_pos, emit_mask=emit_p0,
+    )
+
+    assert len(recs_pog) == len(recs_ci) == len(recs_corr0) == len(recs_corr_pos) == 20
+    for r_pog, r_ci, r_c0, r_cp in zip(recs_pog, recs_ci, recs_corr0, recs_corr_pos):
+        r_ci.validate()
+        r_c0.validate()
+        r_cp.validate()
+        assert r_ci.uses_oracle_visibility_category is False
+        assert r_cp.uses_oracle_visibility_category is False
+        # At rho=0, corr_inflated must match tempered_pog bit-for-bit on mean and cov (when lambda_team=1.0)
+        np.testing.assert_allclose(r_c0.mean_xy, r_pog.mean_xy, atol=1e-12)
+        np.testing.assert_allclose(r_c0.cov_xy, r_pog.cov_xy, atol=1e-12)
+        # Positive residual correlation preserves mean_xy while strictly inflating diagonal variance
+        np.testing.assert_allclose(r_cp.mean_xy, r_pog.mean_xy, atol=1e-12)
+        assert float(r_cp.cov_xy[0, 0]) > float(r_pog.cov_xy[0, 0])
+        assert float(r_cp.cov_xy[1, 1]) > float(r_pog.cov_xy[1, 1])
+        # Fast CI is strictly more conservative (larger variance) than independent PoG
+        assert float(r_ci.cov_xy[0, 0]) > float(r_pog.cov_xy[0, 0])
+        assert float(r_ci.cov_xy[1, 1]) > float(r_pog.cov_xy[1, 1])
+
+
+def test_b5_pair_memory_modes_ema_and_rolling_window_causality_and_adaptation():
+    """EMA and rolling-window pair memory must be strictly causal and adapt faster after a mid-period role swap."""
+    # Construct a 120-frame (24 s) sequence:
+    # - Frames 0..49 (0..9.8 s): P0 is 15 m BEHIND P1/P2/P3 (offset_x = -15 m)
+    # - Frames 50..89 (10.0..17.8 s): P0 swaps roles and moves 15 m AHEAD of P1/P2/P3 (offset_x = +15 m)
+    # - Frames 90..119 (18.0..23.8 s): P0 goes off-screen while team shifts +10 m; P0 remains +15 m ahead!
+    t_len = 120
+    fids = np.arange(t_len, dtype=np.int64)
+    ts = fids * 0.2
+    eids = ["H0", "H1", "H2", "H3"]
+    tids = ["HOME", "HOME", "HOME", "HOME"]
+    gt = np.zeros((t_len, 4, 2), dtype=np.float64)
+    for t in range(t_len):
+        team_x = 40.0 if t < 90 else 40.0 + 10.0 * ((t - 89) / 30.0)
+        gt[t, 1] = [team_x, 25.0]
+        gt[t, 2] = [team_x, 34.0]
+        gt[t, 3] = [team_x, 43.0]
+        p0_off = -15.0 if t < 50 else +15.0
+        gt[t, 0] = [team_x + p0_off, 34.0]
+
+    obs = gt.copy()
+    cats = np.full((t_len, 4), VIS_VISIBLE_DETECTED, dtype=object)
+    obs[90:, 0, :] = np.nan
+    cats[90:, 0] = VIS_CAMERA_EXCLUDED
+    emit_p0 = np.zeros((t_len, 4), dtype=bool)
+    emit_p0[90:, 0] = True
+
+    for mode, extra in [("ema", {"pair_ema_halflife_s": 4.0}), ("rolling_window", {"pair_window_s": 12.0})]:
+        cfg = B5Config(use_team_context=True, use_ball_context=False, pair_memory_mode=mode, **extra)
+        recs_base = run_b5_context_aware(
+            match_id="SYN", period=1, frame_ids=fids, timestamps_s=ts, entity_ids=eids, team_ids=tids,
+            obs_xy=obs, visibility_categories=cats, cfg=cfg, emit_mask=emit_p0,
+        )
+        # Strict causality: mutating future teammates after t=100 must not alter predictions at <= 100
+        obs_mut = obs.copy()
+        obs_mut[101:, 1:, :] += 35.0
+        recs_mut = run_b5_context_aware(
+            match_id="SYN", period=1, frame_ids=fids, timestamps_s=ts, entity_ids=eids, team_ids=tids,
+            obs_xy=obs_mut, visibility_categories=cats, cfg=cfg, emit_mask=emit_p0,
+        )
+        for ra, rb in zip(recs_base, recs_mut):
+            ra.validate()
+            if ra.frame_id <= 100:
+                np.testing.assert_allclose(ra.mean_xy, rb.mean_xy, atol=1e-12)
+                np.testing.assert_allclose(ra.cov_xy, rb.cov_xy, atol=1e-12)
+
+    # Compare adaptation vs all_history at the end of the offscreen episode (t=119):
+    # Check BOTH the raw team-context mean (`mu_team`) and fused B5 error.
+    cfg_all = B5Config(use_team_context=True, use_ball_context=False, pair_memory_mode="all_history")
+    cfg_ema = B5Config(use_team_context=True, use_ball_context=False, pair_memory_mode="ema", pair_ema_halflife_s=2.0)
+    cfg_win = B5Config(use_team_context=True, use_ball_context=False, pair_memory_mode="rolling_window", pair_window_s=12.0)
+    meta_all: dict[tuple[int, int, str], dict[str, object]] = {}
+    meta_ema: dict[tuple[int, int, str], dict[str, object]] = {}
+    meta_win: dict[tuple[int, int, str], dict[str, object]] = {}
+    r_all = run_b5_context_aware(
+        match_id="SYN", period=1, frame_ids=fids, timestamps_s=ts, entity_ids=eids, team_ids=tids,
+        obs_xy=obs, visibility_categories=cats, cfg=cfg_all, emit_mask=emit_p0, context_meta_out=meta_all,
+    )
+    r_ema = run_b5_context_aware(
+        match_id="SYN", period=1, frame_ids=fids, timestamps_s=ts, entity_ids=eids, team_ids=tids,
+        obs_xy=obs, visibility_categories=cats, cfg=cfg_ema, emit_mask=emit_p0, context_meta_out=meta_ema,
+    )
+    r_win = run_b5_context_aware(
+        match_id="SYN", period=1, frame_ids=fids, timestamps_s=ts, entity_ids=eids, team_ids=tids,
+        obs_xy=obs, visibility_categories=cats, cfg=cfg_win, emit_mask=emit_p0, context_meta_out=meta_win,
+    )
+    k_end = (1, 119, "H0")
+    tm_err_all = float(np.linalg.norm(np.asarray(meta_all[k_end]["mu_team"]) - gt[119, 0]))
+    tm_err_ema = float(np.linalg.norm(np.asarray(meta_ema[k_end]["mu_team"]) - gt[119, 0]))
+    tm_err_win = float(np.linalg.norm(np.asarray(meta_win[k_end]["mu_team"]) - gt[119, 0]))
+    assert tm_err_all > 14.0
+    assert tm_err_ema < 2.5, f"EMA team mean ({tm_err_ema:.2f} m) should have adapted to +15 m offset"
+    assert tm_err_win < 1e-6, f"Rolling-window team mean ({tm_err_win:.2f} m) should exactly track +15 m offset"
+    err_all = float(np.linalg.norm(r_all[-1].mean_xy - gt[119, 0]))
+    err_ema = float(np.linalg.norm(r_ema[-1].mean_xy - gt[119, 0]))
+    err_win = float(np.linalg.norm(r_win[-1].mean_xy - gt[119, 0]))
+    assert err_ema < err_all - 3.0, f"EMA ({err_ema:.2f} m) should adapt much faster than all_history ({err_all:.2f} m)"
+    assert err_win < err_all - 3.0, f"Rolling window ({err_win:.2f} m) should adapt much faster than all_history ({err_all:.2f} m)"
+
+
+def test_b5_in_frame_teammate_id_swap_control_preserves_availability_and_b2_anchor():
+    """In-frame teammate ID swap must preserve exact availability, K(t), and B2 state while scrambling role pairing."""
+    fids, ts, eids, tids, _, obs_xy, cats, _ = _make_synthetic_team_shift_scene(t_len=35)
+    # Give teammates distinct lateral/longitudinal positions so permuting identities changes votes
+    obs_xy = obs_xy.copy()
+    obs_xy[:, 1, :] += np.array([0.0, -12.0])
+    obs_xy[:, 2, :] += np.array([15.0, +14.0])
+    obs_xy[:, 3, :] += np.array([-8.0, +2.0])
+    emit_p0 = np.zeros((35, 5), dtype=bool)
+    emit_p0[15:, 0] = True
+
+    meta_real: dict[tuple[int, int, str], dict[str, object]] = {}
+    meta_swap: dict[tuple[int, int, str], dict[str, object]] = {}
+    cfg = B5Config(use_team_context=True, use_ball_context=False)
+    recs_real = run_b5_context_aware(
+        match_id="SYN", period=1, frame_ids=fids, timestamps_s=ts, entity_ids=eids, team_ids=tids,
+        obs_xy=obs_xy, visibility_categories=cats, cfg=cfg, emit_mask=emit_p0, context_meta_out=meta_real,
+    )
+    recs_swap = run_b5_context_aware(
+        match_id="SYN", period=1, frame_ids=fids, timestamps_s=ts, entity_ids=eids, team_ids=tids,
+        obs_xy=obs_xy, visibility_categories=cats, cfg=cfg, emit_mask=emit_p0, context_meta_out=meta_swap,
+        in_frame_teammate_perm_seed=202604,
+    )
+    recs_swap_repeat = run_b5_context_aware(
+        match_id="SYN", period=1, frame_ids=fids, timestamps_s=ts, entity_ids=eids, team_ids=tids,
+        obs_xy=obs_xy, visibility_categories=cats, cfg=cfg, emit_mask=emit_p0,
+        in_frame_teammate_perm_seed=202604,
+    )
+
+    n_diff_mean = 0
+    for r_real, r_swap, r_rep in zip(recs_real, recs_swap, recs_swap_repeat):
+        r_swap.validate()
+        # Deterministic reproducibility
+        np.testing.assert_allclose(r_swap.mean_xy, r_rep.mean_xy, atol=1e-12)
+        np.testing.assert_allclose(r_swap.cov_xy, r_rep.cov_xy, atol=1e-12)
+        k = (1, r_real.frame_id, "T1_P0")
+        # Availability, visible/co-observed teammate counts, and B2 anchor are preserved identically!
+        assert meta_swap[k]["n_visible_teammates"] == meta_real[k]["n_visible_teammates"]
+        assert meta_swap[k]["n_coobs_teammates"] == meta_real[k]["n_coobs_teammates"]
+        assert meta_swap[k]["team_context_used"] == meta_real[k]["team_context_used"]
+        np.testing.assert_allclose(meta_swap[k]["mu_b2"], meta_real[k]["mu_b2"], atol=1e-12)
+        assert meta_swap[k]["var_b2"] == pytest.approx(meta_real[k]["var_b2"], abs=1e-12)
+        if np.linalg.norm(r_swap.mean_xy - r_real.mean_xy) > 1e-3:
+            n_diff_mean += 1
+    assert n_diff_mean > 0, "Expected in-frame teammate ID permutation to perturb team votes"

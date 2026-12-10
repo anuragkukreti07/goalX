@@ -108,14 +108,15 @@ See `docs/WEEK3_EVALUATION_PROTOCOL.md` for full specifications and audit findin
   KDE grid resolution, and seed stability audits.
 - `evaluation/test_week3_evaluation.py`: 9 deterministic regression, FDE-censoring, KDE-cache, denominator-validator, and spy-based train/test leakage tests.
 
-## Week 4: Context-Aware Off-Screen State Estimation (`B5`)
+## Week 4 & Week 4.1: Context-Aware Off-Screen State Estimation (`B5`) & Scientific Audit
 
-See `docs/WEEK4_CONTEXT_AWARE_ESTIMATION.md` for the data/causality audit, formulation, negative controls, and failure-case analysis:
+See `docs/WEEK4_CONTEXT_AWARE_ESTIMATION.md` for the data/causality audit, formulation, negative controls, and failure-case analysis, and `docs/WEEK4_1_B5_SCIENTIFIC_AUDIT.md` for the Week 4.1 scientific integrity and robustness audit (Audits A–F):
 
 - `visibility/visibility_sim.py` (`simulate_ball_observations`): camera-masked + independent Markov-dropout ball observation simulator (leaves player visibility and `B0–B4` bit-for-bit untouched).
-- `baselines/context.py`: strictly causal, non-oracle (`uses_oracle_visibility_category=False`), provider-role-free Bayesian Gaussian precision-fusion baselines (`B5_team_shape_context`, `B5_ball_delta_ablation`, `B5_team_ball_combined`) with bit-for-bit fallback to `B2`.
-- `configs/week4_context.json`, `evaluation/week4_benchmark.py`: 7-fold DFL LOMO, Fortuna grouped sensitivity, 3-match Metrica zero-shot, `NC_shuffled_team` / `NC_shuffled_ball` negative controls, contextual strata, and episode failure-case analysis.
-- `evaluation/test_week4_context.py`: 7 deterministic causality, invisible-ball, non-oracle, exact `B2`-fallback, team-shift, period-isolation, and split-protocol leakage spy tests.
+- `baselines/context.py`: strictly causal, non-oracle (`uses_oracle_visibility_category=False`), provider-role-free generalized/tempered product-of-Gaussians fusion baselines (`B5_team_shape_context`, `B5_ball_delta_ablation`, `B5_team_ball_combined`) with optional `fast_ci` / `corr_inflated` fusion modes, `all_history` / `ema` / `rolling_window` pair-memory modes, and bit-for-bit fallback to `B2`.
+- `configs/week4_context.json`, `evaluation/week4_benchmark.py`: 7-fold DFL LOMO, Fortuna grouped sensitivity, 3-match Metrica zero-shot, `NC_shuffled_team` / `NC_shuffled_ball` diagnostic perturbations, contextual strata, and episode failure-case analysis.
+- `evaluation/week4_1_audit.py`: Week 4.1 scientific audit script evaluating `B2`-vs-`TeamOnly` and inter-vote residual dependence, fusion alternatives (`tempered_pog`, `fast_ci`, `corr_inflated`), co-observation selection bias & temporal staleness (`all_history`, `rolling_300s`, `ema_180s`, `ema_60s`), availability-preserving & camera-consistent negative controls (`NC_in_frame_id_swap`, `NC_avail_preserving_*`), camera FOV mass consistency, and 4-policy / synthetic dropout robustness.
+- `evaluation/test_week4_context.py`: 10 deterministic causality, invisible-ball, non-oracle, exact `B2`-fallback, team-shift, period-isolation, split-protocol leakage spy, fusion-mode, EMA/rolling-window, and in-frame ID-swap tests.
 
 ## Other tools
 

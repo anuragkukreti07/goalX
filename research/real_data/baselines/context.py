@@ -12,9 +12,14 @@ Key design principles:
      or goalkeeper labels (which are absent in Metrica Sample_Game_1/2 and incompatible across providers).
    - Learns causal online Welford statistics of pairwise relative offsets `p_i(t') - p_j(t')` over
      past co-observed frames (`t' <= t`) within the same period for every same-team pair `(i, j)`.
-   - Combines inverse-variance-weighted teammate votes with B2 via exact Bayesian Gaussian precision
-     fusion, explicitly preserving irreducible relative pair variance + inter-teammate vote spread +
-     small-team uncertainty penalty so covariance never collapses overconfidently.
+   - Combines inverse-variance-weighted teammate votes with B2 via generalized / tempered
+     product-of-Gaussians fusion (default `fusion_mode="tempered_pog"`), Fast Covariance Intersection
+     (`fusion_mode="fast_ci"`, Niehsen 2002, requiring no independence assumption), or empirically
+     correlation-inflated fusion (`fusion_mode="corr_inflated"`). Explicitly preserves irreducible
+     relative pair variance + inter-teammate vote spread + small-team uncertainty penalty.
+     NOTE: B2 and team-context residuals are NOT conditionally independent (they share target
+     history and common-mode solo deviations); `tempered_pog` is an approximate fusion rule, not an
+     exact Bayesian posterior.
 3. GRACEFUL FALLBACK TO B2:
    - Whenever contextual evidence is unavailable, stale, or below minimum teammate count, contextual
      precision is identically zero and B5 reduces bit-for-bit to `B2_windowed_damped_cv`.
@@ -22,6 +27,7 @@ Key design principles:
 
 from __future__ import annotations
 
+from collections import deque
 from dataclasses import dataclass
 import math
 import numpy as np
@@ -36,7 +42,7 @@ B5_COMBINED_METHOD_ID = "B5_team_ball_combined"
 
 @dataclass(frozen=True)
 class B5Config:
-    """Configuration for causal context-aware Bayesian precision fusion over B2."""
+    """Configuration for causal context-aware Gaussian fusion over B2."""
 
     b2: B2Config = B2Config(window_s=0.6, damping_gamma=0.35, q_pos_m2ps2=0.6)
     # Team-shape co-observed relative-offset voting
@@ -46,6 +52,14 @@ class B5Config:
     min_teammates: int = 2
     pair_var_floor_m2: float = 25.0
     few_teammates_var_m2: float = 40.0
+    # Pair-offset temporal memory: "all_history" (Welford), "ema", or "rolling_window"
+    pair_memory_mode: str = "all_history"
+    pair_ema_halflife_s: float = 180.0
+    pair_window_s: float = 300.0
+    # Fusion rule: "tempered_pog" (Week 4 ref), "fast_ci" (Niehsen 2002 CI), or "corr_inflated"
+    fusion_mode: str = "tempered_pog"
+    residual_corr_x: float = 0.0
+    residual_corr_y: float = 0.0
     # Causal bounded ball-displacement cue (strictly camera-masked ball only)
     use_ball_context: bool = False
     lambda_ball: float = 0.5
@@ -73,6 +87,7 @@ def run_b5_context_aware(
     cfg: B5Config = B5Config(),
     emit_mask: np.ndarray | None = None,
     context_meta_out: dict[tuple[int, int, str], dict[str, object]] | None = None,
+    in_frame_teammate_perm_seed: int | None = None,
 ) -> list[PredictionRecord]:
     """Run causal multi-entity B5 context-aware estimator across one complete period.
 
@@ -124,10 +139,17 @@ def run_b5_context_aware(
     last_vel: list[np.ndarray] = [np.zeros(2, dtype=np.float64) for _ in range(n_ent)]
     last_vel_ts: list[float | None] = [None] * n_ent
 
-    # Causal online Welford statistics for co-observed same-team pairwise relative offsets p_i - p_j
+    # Causal online statistics for co-observed same-team pairwise relative offsets p_i - p_j
     pair_n = np.zeros((n_ent, n_ent), dtype=np.float64)
     pair_mean = np.zeros((n_ent, n_ent, 2), dtype=np.float64)
     pair_m2 = np.zeros((n_ent, n_ent, 2), dtype=np.float64)
+    # Additional state for EMA or rolling-window pair memory modes
+    pair_ema_var = np.zeros((n_ent, n_ent, 2), dtype=np.float64)
+    pair_last_ts = np.full((n_ent, n_ent), -1e9, dtype=np.float64)
+    pair_win_frames: deque[tuple[float, np.ndarray, np.ndarray, np.ndarray]] = deque()
+    pair_win_sum = np.zeros((n_ent, n_ent, 2), dtype=np.float64)
+    pair_win_sumsq = np.zeros((n_ent, n_ent, 2), dtype=np.float64)
+    perm_rng = np.random.default_rng(in_frame_teammate_perm_seed) if in_frame_teammate_perm_seed is not None else None
 
     # Causal camera-masked ball state
     last_ball_xy: np.ndarray | None = None
@@ -179,6 +201,15 @@ def run_b5_context_aware(
                 exit_ball_xy[i] = last_ball_xy.copy()
                 exit_ball_ts[i] = last_ball_ts
 
+        # Expire out-of-window frames first when in rolling_window mode (strictly [ts - pair_window_s, ts])
+        if cfg.use_team_context and cfg.pair_memory_mode == "rolling_window":
+            win_s = max(float(cfg.pair_window_s), 1.0)
+            while pair_win_frames and (ts - pair_win_frames[0][0]) > win_s:
+                _, o_ii, o_jj, o_d = pair_win_frames.popleft()
+                pair_n[o_ii, o_jj] = np.maximum(pair_n[o_ii, o_jj] - 1.0, 0.0)
+                pair_win_sum[o_ii, o_jj] -= o_d
+                pair_win_sumsq[o_ii, o_jj] -= o_d * o_d
+
         # Update causal co-observed same-team pairwise offsets (strictly <= t, visible pairs only)
         if cfg.use_team_context and len(v_idx) >= 2:
             pts_v = obs_xy[t, v_idx].astype(np.float64)
@@ -190,13 +221,38 @@ def run_b5_context_aware(
                 ii_g = v_idx[ii_loc]
                 jj_g = v_idx[jj_loc]
                 d_vals = diff_mat[ii_loc, jj_loc]
-                pair_n[ii_g, jj_g] += 1.0
-                n_cur = pair_n[ii_g, jj_g][:, None]
-                old_mean = pair_mean[ii_g, jj_g]
-                delta = d_vals - old_mean
-                new_mean = old_mean + delta / n_cur
-                pair_mean[ii_g, jj_g] = new_mean
-                pair_m2[ii_g, jj_g] += delta * (d_vals - new_mean)
+                if cfg.pair_memory_mode == "all_history":
+                    pair_n[ii_g, jj_g] += 1.0
+                    n_cur = pair_n[ii_g, jj_g][:, None]
+                    old_mean = pair_mean[ii_g, jj_g]
+                    delta = d_vals - old_mean
+                    new_mean = old_mean + delta / n_cur
+                    pair_mean[ii_g, jj_g] = new_mean
+                    pair_m2[ii_g, jj_g] += delta * (d_vals - new_mean)
+                elif cfg.pair_memory_mode == "ema":
+                    ln2_inv_hl = math.log(2.0) / max(float(cfg.pair_ema_halflife_s), 1.0)
+                    pair_n[ii_g, jj_g] += 1.0
+                    n_cur = pair_n[ii_g, jj_g]
+                    is_first = n_cur == 1.0
+                    dt_p = np.maximum(0.0, ts - pair_last_ts[ii_g, jj_g])
+                    decay = np.exp(-ln2_inv_hl * dt_p)
+                    alpha = np.minimum(np.maximum(1.0 - decay, 1.0 / np.minimum(n_cur, 50.0)), 0.5)
+                    alpha_2 = np.where(is_first, 1.0, alpha)[:, None]
+                    old_mean = pair_mean[ii_g, jj_g]
+                    diff_e = d_vals - old_mean
+                    pair_mean[ii_g, jj_g] = np.where(is_first[:, None], d_vals, old_mean + alpha_2 * diff_e)
+                    old_var = pair_ema_var[ii_g, jj_g]
+                    pair_ema_var[ii_g, jj_g] = np.where(
+                        is_first[:, None], 0.0, (1.0 - alpha_2) * (old_var + alpha_2 * diff_e * diff_e)
+                    )
+                    pair_last_ts[ii_g, jj_g] = ts
+                elif cfg.pair_memory_mode == "rolling_window":
+                    pair_win_frames.append((ts, ii_g, jj_g, d_vals))
+                    pair_n[ii_g, jj_g] += 1.0
+                    pair_win_sum[ii_g, jj_g] += d_vals
+                    pair_win_sumsq[ii_g, jj_g] += d_vals * d_vals
+                else:
+                    raise ValueError(f"Unknown pair_memory_mode: {cfg.pair_memory_mode}")
 
         # 3. Emit predictions for requested `(t, i)` entries
         if emit_mask is not None:
@@ -250,15 +306,33 @@ def run_b5_context_aware(
             coobs_tm = [j for j in vis_tm_all if pair_n[i, j] >= cfg.min_pair_obs]
             n_coobs_tm = len(coobs_tm)
             team_used = False
+            mu_tm: np.ndarray | None = None
+            var_tm: np.ndarray | None = None
 
             # Only apply contextual fusion when target is currently unobserved (age > 0);
             # when target itself is observed at t (age == 0), kinematic anchor is exact.
             if age > 0.0 and cfg.use_team_context and cfg.lambda_team > 0.0 and n_coobs_tm >= cfg.min_teammates:
                 j_arr = np.asarray(coobs_tm, dtype=np.int64)
-                votes = obs_xy[t, j_arr].astype(np.float64) + pair_mean[i, j_arr]  # (K, 2)
-                pvars = (
-                    pair_m2[i, j_arr] / np.maximum(pair_n[i, j_arr] - 1.0, 1.0)[:, None]
-                ) + float(cfg.pair_var_floor_m2)  # (K, 2)
+                # Optional valid negative control: permute teammate IDs within the exact currently visible
+                # same-team detection set (preserving availability, K(t), camera-consistency, and team centroid!)
+                if perm_rng is not None and len(j_arr) >= 2:
+                    pos_j = obs_xy[t, perm_rng.permutation(j_arr)].astype(np.float64)
+                else:
+                    pos_j = obs_xy[t, j_arr].astype(np.float64)
+                if cfg.pair_memory_mode == "rolling_window":
+                    nc_j = np.maximum(pair_n[i, j_arr], 1.0)[:, None]
+                    p_mean_j = pair_win_sum[i, j_arr] / nc_j
+                    p_var_j = np.maximum(pair_win_sumsq[i, j_arr] / nc_j - p_mean_j * p_mean_j, 0.0)
+                    votes = pos_j + p_mean_j
+                    pvars = p_var_j + float(cfg.pair_var_floor_m2)
+                elif cfg.pair_memory_mode == "ema":
+                    votes = pos_j + pair_mean[i, j_arr]  # (K, 2)
+                    pvars = pair_ema_var[i, j_arr] + float(cfg.pair_var_floor_m2)
+                else:
+                    votes = pos_j + pair_mean[i, j_arr]  # (K, 2)
+                    pvars = (
+                        pair_m2[i, j_arr] / np.maximum(pair_n[i, j_arr] - 1.0, 1.0)[:, None]
+                    ) + float(cfg.pair_var_floor_m2)  # (K, 2)
                 w_inv = 1.0 / pvars
                 w_sum = np.sum(w_inv, axis=0)
                 mu_tm = np.sum(w_inv * votes, axis=0) / w_sum
@@ -304,6 +378,34 @@ def run_b5_context_aware(
                 # Exact bit-for-bit fallback to B2_windowed_damped_cv
                 mean_xy = mu_b2.copy()
                 cov_xy = np.eye(2, dtype=np.float64) * var_b2
+            elif team_used and (not ball_used) and cfg.fusion_mode == "fast_ci":
+                # Fast Covariance Intersection (Niehsen 2002): provably conservative for ANY unknown
+                # cross-correlation rho in [-1, 1] between B2 and TeamOnly!
+                assert mu_tm is not None and var_tm is not None
+                v1 = np.array([var_b2, var_b2], dtype=np.float64)
+                v2 = np.maximum(var_tm, 1e-6) / max(float(cfg.lambda_team), 1e-6)
+                omega = v2 / (v1 + v2)  # smooth convex weight in (0, 1)
+                p_ci = omega / v1 + (1.0 - omega) / v2
+                v_ci = 1.0 / p_ci
+                mean_xy = v_ci * ((omega / v1) * mu_b2 + ((1.0 - omega) / v2) * mu_tm)
+                cov_xy = _sym_psd(np.diag(v_ci), floor=1e-6)
+            elif team_used and (not ball_used) and cfg.fusion_mode == "corr_inflated":
+                # Exact analytical MSE variance of the PoG mean under empirically estimated residual
+                # correlation rho = (residual_corr_x, residual_corr_y) between e_B2 and e_team.
+                assert mu_tm is not None and var_tm is not None
+                v1 = np.array([var_b2, var_b2], dtype=np.float64)
+                v2 = np.maximum(var_tm, 1e-6)
+                p1 = 1.0 / v1
+                p2 = float(cfg.lambda_team) / v2
+                alpha = p1 / (p1 + p2)
+                mean_xy = alpha * mu_b2 + (1.0 - alpha) * mu_tm
+                rho = np.clip(np.array([cfg.residual_corr_x, cfg.residual_corr_y], dtype=np.float64), -0.95, 0.95)
+                v_corr = (
+                    (alpha ** 2) * v1
+                    + ((1.0 - alpha) ** 2) * v2
+                    + 2.0 * rho * alpha * (1.0 - alpha) * np.sqrt(v1 * v2)
+                )
+                cov_xy = _sym_psd(np.diag(v_corr), floor=1e-6)
             else:
                 var_fused = 1.0 / prec_total
                 mean_xy = weighted_num * var_fused
@@ -317,6 +419,10 @@ def run_b5_context_aware(
                     "ball_obs_now": ball_obs_now,
                     "ball_age_s": round(float(ball_age_s), 3) if ball_age_s is not None else None,
                     "ball_context_used": ball_used,
+                    "mu_b2": mu_b2.tolist(),
+                    "var_b2": float(var_b2),
+                    "mu_team": mu_tm.tolist() if mu_tm is not None else None,
+                    "var_team": var_tm.tolist() if var_tm is not None else None,
                 }
 
             out.append(
