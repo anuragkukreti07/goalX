@@ -230,3 +230,56 @@ def test_week5_showcase_manifest_html_images_and_video_integrity():
             assert "week5/index.html" in names and "week5/manifest.json" in names and "week5/README.md" in names
             assert sum(1 for n in names if n.startswith("week5/images/") and n.endswith(".png")) == 6
             assert sum(1 for n in names if n.startswith("week5/images/") and n.endswith(".svg")) == 6
+
+
+def test_week6_showcase_manifest_html_images_and_video_integrity():
+    """Verify Week 6 visual showcase (6 PNG+SVG figures, offline HTML, manifest, local MP4/GIF & ZIP)."""
+    w6_dir = REPO_ROOT / "reports" / "visualizations" / "week6"
+    w6_zip = REPO_ROOT / "reports" / "visualizations" / "GoalX_Week6_Identity_Reentry.zip"
+    if not (w6_dir / "manifest.json").exists():
+        pytest.skip("Week 6 showcase not generated yet")
+
+    manifest = json.loads((w6_dir / "manifest.json").read_text(encoding="utf-8"))
+    html = (w6_dir / "index.html").read_text(encoding="utf-8")
+    assert (w6_dir / "README.md").exists()
+    assert not re.search(r'(?:src|href)=["\']https?://', html, flags=re.IGNORECASE)
+    assert manifest["n_static_figures"] == 6
+    assert manifest["n_videos"] == 1
+
+    for art in manifest["assets"]:
+        rel = art["output_filename"]
+        full = w6_dir / rel
+        if art["asset_type"] in ("png", "svg") and rel.startswith("images/"):
+            assert full.exists() and full.stat().st_size > 1000
+            assert rel in html
+            if art["asset_type"] == "png":
+                with Image.open(full) as im:
+                    assert im.width >= 1000 and im.height >= 500
+            else:
+                assert "<svg" in full.read_text(encoding="utf-8")[:600]
+        elif art["asset_type"] in ("mp4", "gif"):
+            assert rel in html
+
+    mp4s = sorted((w6_dir / "videos").glob("*.mp4")) if (w6_dir / "videos").exists() else []
+    if mp4s:
+        assert len(mp4s) == 1
+        cap = cv2.VideoCapture(str(mp4s[0]))
+        try:
+            assert cap.isOpened()
+            ok, frame = cap.read()
+            assert ok and frame is not None
+            assert (int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))) == (1280, 720)
+            assert int(cap.get(cv2.CAP_PROP_FRAME_COUNT)) >= 50
+        finally:
+            cap.release()
+        gif = mp4s[0].with_suffix(".gif")
+        assert gif.exists() and gif.stat().st_size > 20_000
+        with Image.open(gif) as gim:
+            assert gim.width == 640 and getattr(gim, "n_frames", 1) >= 20
+
+    if w6_zip.exists():
+        with zipfile.ZipFile(w6_zip, "r") as zf:
+            names = set(zf.namelist())
+            assert "week6/index.html" in names and "week6/manifest.json" in names and "week6/README.md" in names
+            assert sum(1 for n in names if n.startswith("week6/images/") and n.endswith(".png")) == 6
+            assert sum(1 for n in names if n.startswith("week6/images/") and n.endswith(".svg")) == 6

@@ -129,6 +129,19 @@ See `docs/WEEK5_CAMERA_AWARE_NEGATIVE_EVIDENCE.md` (including Section 11 Week 5.
 - `visualisation/build_week5_showcase.py`: generates Week 5's 6 PNG/SVG figures, 1280×720 MP4 + GIF replay, offline `index.html`, `manifest.json`, `README.md`, and ZIP archive.
 - `evaluation/test_week5_negative_evidence.py`: 7 deterministic tests for sanitization, causality, projective `q_t(x)`, `strength=0` exact prior identity, density normalization, non-oracle category invariance, smooth camera negative controls, and Gauss-Hermite / HDR numerical convergence.
 
+## Week 6: Identity Continuity & Probabilistic Re-Entry Association
+
+See `docs/WEEK6_IDENTITY_CONTINUITY_AND_REENTRY.md` and `reports/visualizations/week6/index.html`:
+
+- `identity/fragmentation.py`: strict non-leakage fragmentation protocol producing sanitized `FragmentedPeriodStream` (randomized anonymous `TRK_XXXXXX` IDs, shuffled per-frame ordering, noisy team cues, optional Level B real image crops) separated from evaluation-only `FragmentationGroundTruth`.
+- `identity/dormant_state.py`: online full-pitch dormant-identity & spatial state manager (`OnlineIdentityStateManager`) maintaining monotonically growing `B2`, online `B5` (learned strictly over online identity hypotheses), and non-recursive Week 5 `B5_neg_ev` predictive Gaussians.
+- `identity/association.py`: causal `R0–R5` baselines including explicit `I_unknown` null hypothesis, Hungarian 1-to-1 global MAP assignment, and exact/Sinkhorn JPDA bipartite marginalization.
+- `identity/metrics.py`: association precision/recall/F1, Top-K recall, ID switches, fragmentation, NLL/Brier/ECE, coverage-vs-accuracy Pareto curves, and downstream full-pitch spatial reconstruction consequences.
+- `identity/soccernet_level_b.py`: Level B real broadcast loader reading directly from `data/external/soccernet-gsr-2024/valid.zip` (`58` sequences + strictly causal single-frame 57-dim torso+shorts HSV/Lab appearance descriptors from real `1080p` RGB crops).
+- `configs/week6_identity.json`, `evaluation/week6_benchmark.py`, `evaluation/week6_level_b_soccernet.py`: Level A 10-match benchmark (7 DFL LOMO + 3 Metrica zero-shot + ablations) and Level B 58-sequence real broadcast benchmark.
+- `visualisation/build_week6_showcase.py`: generates Week 6's 6 PNG/SVG figures, 1280×720 MP4 + GIF pitch replay, offline `index.html`, `manifest.json`, `README.md`, and ZIP archive.
+- `evaluation/test_week6_identity.py`: 7 deterministic tests for persistent-ID stripping, permutation invariance, strict causality, global 1-to-1 duplicate prevention, `I_unknown` & symmetric-ambiguity abstention, monotonic dormant uncertainty growth, causal appearance descriptors, and exact recall denominator invariance.
+
 ## Visual Research Showcase & Output Standard
 
 See `docs/EXPERIMENT_OUTPUT_STANDARD.md` and `reports/visualizations/through-week4/index.html`:

@@ -1,0 +1,56 @@
+{
+  "experiment_id": "goalx_week6_identity_continuity_reentry_v1",
+  "evidence_levels": {
+    "level_a": "Synthetic fragmentation over full-pitch DFL/IDSSE (7 matches LOMO) and Metrica (3 matches zero-shot) with full-pitch ground truth and simulated uncertain broadcast cameras.",
+    "level_b": "Real broadcast visible-player sequences from SoccerNet GSR 2024 valid.zip (58 sequences geometry-only + 15-sequence real 1080p RGB causal appearance-assisted comparison).",
+    "level_c": "Real deployment pipeline (live detector + live image-derived homography + shot-cut gating + deep Re-ID) — explicitly NOT claimed as achieved."
+  },
+  "primary_camera_policy": "medium_broadcast",
+  "primary_camera_noise_preset": "realistic_primary",
+  "primary_team_noise_preset": "noisy_team_5pct",
+  "detector_dropout": {
+    "miss_rate": 0.05,
+    "mean_burst_s": 0.6
+  },
+  "inference_fps": 5.0,
+  "downstream_eval_stride": 10,
+  "downstream_max_age_s": 10.0,
+  "locked_spatial_priors": {
+    "b2": {
+      "window_s": 0.6,
+      "damping_gamma": 0.35,
+      "q_pos_m2ps2": 0.6
+    },
+    "b5": {
+      "lambda_team": 1.0,
+      "min_pair_obs": 5,
+      "min_teammates": 2,
+      "pair_var_floor_m2": 25.0,
+      "few_teammates_var_m2": 40.0
+    },
+    "negative_evidence": {
+      "p_det": 0.92,
+      "strength": 1.0,
+      "quadrature_order": 9,
+      "non_recursive": true
+    }
+  },
+  "dfl_lomo_tuning_grid": {
+    "unknown_log_prior": [-5.0, -3.5, -2.0, -0.5],
+    "tau_accept": [0.40, 0.50, 0.60, 0.70]
+  },
+  "dfl_matches": [
+    "DFL-MAT-J03WMX",
+    "DFL-MAT-J03WN1",
+    "DFL-MAT-J03WOH",
+    "DFL-MAT-J03WOY",
+    "DFL-MAT-J03WPY",
+    "DFL-MAT-J03WQQ",
+    "DFL-MAT-J03WR9"
+  ],
+  "metrica_matches": [
+    "Sample_Game_1",
+    "Sample_Game_2",
+    "Sample_Game_3"
+  ]
+}

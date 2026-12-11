@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>GoalX Week 6 — Identity Continuity &amp; Probabilistic Re-Entry Association</title>
+<style>
+  :root {
+    --bg: #f8fafc;
+    --surface: #ffffff;
+    --ink: #0f172a;
+    --muted: #475569;
+    --border: #e2e8f0;
+    --accent: #059669;
+    --accent-2: #ea580c;
+    --navy: #0f172a;
+    --warn-bg: #fffbeb;
+    --warn-border: #f59e0b;
+    --warn-ink: #78350f;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    background: var(--bg);
+    color: var(--ink);
+    line-height: 1.55;
+  }
+  header.hero {
+    background: linear-gradient(135deg, #0f172a 0%, #1e293b 65%, #134e4a 100%);
+    color: #f8fafc;
+    padding: 2.6rem 1.5rem 2.2rem;
+    border-bottom: 4px solid var(--accent);
+  }
+  .container { max-width: 1360px; margin: 0 auto; padding: 0 1.25rem; }
+  .hero h1 { margin: 0 0 0.4rem; font-size: 2.05rem; letter-spacing: -0.02em; }
+  .hero .subtitle { color: #cbd5e1; font-size: 1.05rem; max-width: 960px; margin: 0 0 1rem; }
+  .meta-row { display: flex; flex-wrap: wrap; gap: 0.75rem; font-size: 0.84rem; color: #94a3b8; }
+  .meta-row code { background: rgba(255,255,255,0.1); color: #e2e8f0; padding: 0.12rem 0.45rem; border-radius: 4px; }
+  nav.toc {
+    position: sticky; top: 0; z-index: 30;
+    background: rgba(255,255,255,0.96);
+    border-bottom: 1px solid var(--border);
+    backdrop-filter: blur(6px);
+  }
+  nav.toc .inner {
+    max-width: 1360px; margin: 0 auto; padding: 0.65rem 1.25rem;
+    display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: center;
+  }
+  nav.toc a {
+    text-decoration: none; color: #334155; font-size: 0.88rem; font-weight: 600;
+    padding: 0.25rem 0.55rem; border-radius: 6px;
+  }
+  nav.toc a:hover { background: #ecfdf5; color: #047857; }
+  .caveat {
+    margin: 1.4rem 0; padding: 1rem 1.2rem;
+    background: var(--warn-bg); border-left: 4px solid var(--warn-border);
+    border-radius: 6px; color: var(--warn-ink); font-size: 0.93rem;
+  }
+  .kpi-grid {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 1rem; margin: 1.4rem 0 1.8rem;
+  }
+  .kpi-card {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+    padding: 1rem 1.15rem; box-shadow: 0 1px 3px rgba(15,23,42,0.05);
+  }
+  .kpi-label { font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); font-weight: 700; }
+  .kpi-value { font-size: 1.5rem; font-weight: 800; color: var(--navy); margin: 0.2rem 0; }
+  .kpi-sub { font-size: 0.83rem; color: var(--muted); }
+  .overview-box {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+    padding: 1.25rem 1.5rem; margin-bottom: 2rem;
+  }
+  .overview-box h2 { margin-top: 0; font-size: 1.25rem; }
+  .overview-box ul { margin: 0.4rem 0 0; padding-left: 1.25rem; }
+  .overview-box li { margin-bottom: 0.45rem; }
+  .section { margin: 2.4rem 0; scroll-margin-top: 3.6rem; }
+  .section-head { margin-bottom: 1rem; border-bottom: 2px solid var(--border); padding-bottom: 0.45rem; }
+  .section-head h2 { margin: 0 0 0.25rem; font-size: 1.4rem; color: var(--navy); }
+  .section-head p { margin: 0; color: var(--muted); font-size: 0.95rem; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(560px, 1fr)); gap: 1.35rem; }
+  .grid-single { grid-template-columns: 1fr; }
+  .card {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+    padding: 1.1rem 1.2rem; box-shadow: 0 2px 6px rgba(15,23,42,0.05);
+    display: flex; flex-direction: column; gap: 0.75rem;
+  }
+  .card-wide { grid-column: 1 / -1; }
+  .card-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+  .card-header h3 { margin: 0; font-size: 1.08rem; color: var(--navy); }
+  .badges { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+  .badge {
+    font-size: 0.72rem; font-weight: 700; padding: 0.16rem 0.5rem; border-radius: 999px;
+    letter-spacing: 0.02em; text-transform: uppercase;
+  }
+  .badge-bench { background: #dcfce7; color: #166534; }
+  .badge-audit { background: #dbeafe; color: #1e40af; }
+  .badge-sim { background: #fef3c7; color: #92400e; }
+  .badge-gt { background: #fee2e2; color: #991b1b; }
+  .media-wrap {
+    background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .media-wrap img { width: 100%; height: auto; display: block; }
+  .video-wrap { background: #0f172a; }
+  .video-wrap video { width: 100%; max-height: 640px; display: block; }
+  .asset-links { display: flex; flex-wrap: wrap; gap: 0.85rem; font-size: 0.85rem; }
+  .asset-links a { color: #047857; font-weight: 600; text-decoration: none; }
+  .asset-links a:hover { text-decoration: underline; }
+  .gif-preview { font-size: 0.85rem; color: var(--muted); }
+  .gif-preview summary { cursor: pointer; font-weight: 600; color: #334155; }
+  .gif-preview img { width: 100%; max-width: 720px; margin-top: 0.6rem; border-radius: 6px; border: 1px solid var(--border); }
+  .caption { margin: 0; font-size: 0.92rem; color: #1e293b; }
+  .provenance {
+    font-size: 0.8rem; color: var(--muted); background: #f8fafc;
+    border: 1px solid #e2e8f0; border-radius: 6px; padding: 0.55rem 0.75rem;
+  }
+  pre.code-block {
+    background: #0f172a; color: #e2e8f0; padding: 1rem 1.2rem; border-radius: 8px;
+    overflow-x: auto; font-size: 0.84rem; line-height: 1.5;
+  }
+  footer {
+    margin-top: 3rem; padding: 1.6rem 1.25rem; background: #0f172a; color: #94a3b8; font-size: 0.85rem;
+  }
+  @media (max-width: 680px) {
+    .grid { grid-template-columns: 1fr; }
+    .hero h1 { font-size: 1.55rem; }
+  }
+</style>
+</head>
+<body>
+<header class="hero">
+  <div class="container">
+    <h1>GoalX Week 6 — Identity Continuity &amp; Probabilistic Re-Entry Association</h1>
+    <p class="subtitle">Maintaining probabilistic full-pitch player identities across camera exits and re-entries without persistent ground-truth IDs — combining Level A (10 full-pitch matches) and Level B (58 real SoccerNet GSR broadcast sequences).</p>
+    <div class="meta-row">
+      <span>Branch: <code>feat/offscreen-research</code></span>
+      <span>Source Commit: <code>cf5fed0a43fa76f273fb061885507ecc762210a9</code></span>
+      <span>Generated: <code>2026-12-11 05:53 UTC</code></span>
+      <span>Offline Self-Contained Gallery (Zero CDN)</span>
+    </div>
+  </div>
+</header>
+
+<nav class="toc">
+  <div class="inner">
+    <a href="#pitch-and-replay">Pitch Cases &amp; Replay</a>
+<a href="#level-a-benchmark">Level A (10 Matches)</a>
+<a href="#level-b-soccernet">Level B (Real Broadcast)</a>
+    <a href="#reproducibility">Reports &amp; Reproducibility</a>
+  </div>
+</nav>
+
+<main class="container">
+  <div class="caveat"><strong>Scientific &amp; Simulation Notice:</strong> Evidence-level boundary: Level A uses synthetic camera/dropout fragmentation over real DFL/Metrica tracking (no RGB video); Level B uses real 1080p SoccerNet GSR broadcast frames and real crops but uses SoccerNet ground-truth boxes/pitch projections (no off-screen GT). Neither claims Level C end-to-end live broadcast deployment.</div>
+
+  <div class="kpi-grid"><div class="kpi-card">
+          <div class="kpi-label">Level A DFL LOMO (R1 → R5)</div>
+          <div class="kpi-value">F1 85.5% → 91.5%</div>
+          <div class="kpi-sub">False Rate 14.3% → 5.8% | NLL 1.40 → 0.67</div>
+        </div>
+<div class="kpi-card">
+          <div class="kpi-label">Level A Metrica Zero-Shot</div>
+          <div class="kpi-value">F1 93.3% (P 94.7%)</div>
+          <div class="kpi-sub">False Rate 5.1% | Zero Metrica tuning</div>
+        </div>
+<div class="kpi-card">
+          <div class="kpi-label">Downstream Full-Pitch MDE</div>
+          <div class="kpi-value">5.49 → 4.05 m</div>
+          <div class="kpi-sub">Oracle persistent-ID UB: 3.86 m (R5 recovers ~85–90% of gap!)</div>
+        </div>
+<div class="kpi-card">
+          <div class="kpi-label">Level B Real 1080p Broadcast</div>
+          <div class="kpi-value">F1 43.5% → 59.0%</div>
+          <div class="kpi-sub">Causal RGB torso+shorts crops beat geom-only on 15/15 real clips (0 GT team labels)</div>
+        </div></div>
+
+  <div class="overview-box">
+    <h2>Research Narrative Through Week 4.1</h2>
+    <ul><li><strong>Zero Persistent Provider IDs:</strong> Tracklets are broken at every camera exit and detection interruption, given shuffled anonymous IDs (<code>TRK_XXXXXX</code>), and never linked to ground-truth entity lookups during inference.</li>
+<li><strong>Probabilistic Global 1-to-1 Association (R5):</strong> Combines causal <code>B5+NegEv</code> dormant predictive Gaussians, soft noisy team beliefs, explicit <code>I_unknown</code> background likelihood, Hungarian 1-to-1 MAP matching, and exact JPDA bipartite marginals with principled abstention.</li>
+<li><strong>Downstream Full-Pitch Impact:</strong> Preserving online identity continuity recovers ~85–90% of the off-screen <code>B5+NegEv</code> MDE gap between fragmented <code>R0</code> tracking and oracle persistent-ID tracking across all 10 matches.</li>
+<li><strong>Level B Real Broadcast Validation (SoccerNet GSR):</strong> On 58 real 1080p broadcast sequences (774 real re-entries), abstention cuts false matches 4.7× vs nearest-position, and causal RGB torso+shorts crops improve F1 on 15/15 sequences without ground-truth team labels. Level C live deployment remains explicitly future work.</li></ul>
+  </div>
+
+  <section id="pitch-and-replay" class="section">
+              <div class="section-head">
+                <h2>1. Dormant Hypotheses, Anonymous Tracklets &amp; Re-Entry Replay</h2>
+                <p>Seeing how GoalX maintains dormant uncertainty ellipses, solves simultaneous 1-to-1 re-entries, and abstains cleanly when crossing players are ambiguous.</p>
+              </div>
+              <div class="grid grid-single">
+                <article class="card card-wide">
+                  <div class="card-header">
+                    <h3>Real Pitch Diagrams: Accepted Re-Entry, Simultaneous 1-to-1 Re-Entries &amp; Ambiguous Abstention</h3>
+                    <div class="badges"><span class="badge badge-sim">Level A Fragmented</span> <span class="badge badge-gt">Eval-Only GT</span></div>
+                  </div>
+                  
+                <div class="media-wrap">
+                  <a href="images/05_pitch_reentry_cases_accepted_simultaneous_abstained.png" target="_blank" title="Open full-resolution PNG">
+                    <img src="images/05_pitch_reentry_cases_accepted_simultaneous_abstained.png" alt="Real Pitch Diagrams: Accepted Re-Entry, Simultaneous 1-to-1 Re-Entries &amp; Ambiguous Abstention" loading="lazy" />
+                  </a>
+                </div>
+                <div class="asset-links">
+                  <a href="images/05_pitch_reentry_cases_accepted_simultaneous_abstained.png" target="_blank">Open PNG</a>
+                  <a href="images/05_pitch_reentry_cases_accepted_simultaneous_abstained.svg" target="_blank">Open SVG (Vector)</a>
+                </div>
+                  <p class="caption">Three actual DFL-MAT-J03WMX Period 2 re-entry moments under R5_global_bipartite: a high-confidence match, a simultaneous multi-player 1-to-1 global assignment, and a genuinely ambiguous crossing where R5 abstains cleanly (I_unknown). GT labels shown for evaluation only.</p>
+                  <div class="provenance"><strong>Provenance:</strong> Sources: week6_level_a_results.json, week2_cache/dfl_idsse__DFL-MAT-J03WMX__p2__fps5.npz | Split: DFL-MAT-J03WMX Period 2 case snapshots | Policy: medium_broadcast (realistic_primary uncertain camera) | GT shown: Yes (eval-only)</div>
+                </article><article class="card card-wide">
+                  <div class="card-header">
+                    <h3>Animation: Online Identity Continuity &amp; Probabilistic Re-Entry Filtering (DFL-MAT-J03WMX P2)</h3>
+                    <div class="badges"><span class="badge badge-sim">Simulated Camera Replay</span> <span class="badge badge-gt">Eval-Only GT</span></div>
+                  </div>
+                  
+                <div class="media-wrap video-wrap">
+                  <video controls preload="metadata" playsinline poster="videos/01_identity_continuity_reentry_replay_poster.png">
+                    <source src="videos/01_identity_continuity_reentry_replay.mp4" type="video/mp4" />
+                    Your browser does not support HTML5 MP4 video. Open the GIF preview below.
+                  </video>
+                </div>
+                <div class="asset-links">
+                  <a href="videos/01_identity_continuity_reentry_replay.mp4" target="_blank">Open MP4 (14.8 s, 1280×720, 5 fps (1.0× real-time))</a>
+                  <a href="videos/01_identity_continuity_reentry_replay.gif" target="_blank">Open GIF Preview</a>
+                </div>
+                
+                    <details class="gif-preview">
+                      <summary>Show lightweight GIF preview (fallback if video codec is unavailable)</summary>
+                      <img src="videos/01_identity_continuity_reentry_replay.gif" alt="Animation: Online Identity Continuity &amp; Probabilistic Re-Entry Filtering (DFL-MAT-J03WMX P2) GIF preview" loading="lazy" />
+                    </details>
+                  <p class="caption">Real DFL tracking replay under synthetic tracklet fragmentation and simulated uncertain camera: visible anonymous tracklets (circles), dormant identity hypotheses maintaining growing 90% uncertainty ellipses (x + ellipses), and live global bipartite re-entry decisions (green = correct, yellow = honest abstention, red = false match; eval-only GT).</p>
+                  <div class="provenance"><strong>Provenance:</strong> Sequence: DFL-MAT-J03WMX Period 2 (212.8–227.6 s) | Method: R5_global_bipartite (B5+NegEv prior, 5% noisy team, realistic_primary uncertain camera) | Policy: medium_broadcast</div>
+                </article>
+              </div>
+            </section><section id="level-a-benchmark" class="section">
+              <div class="section-head">
+                <h2>2. Level A Synthetic Fragmentation Benchmark (7 DFL LOMO + 3 Metrica Zero-Shot)</h2>
+                <p>Evaluating R0–R5 without persistent provider IDs, with noisy team cues, uncertain cameras, and full-pitch downstream reconstruction impact.</p>
+              </div>
+              <div class="grid grid-single">
+                <article class="card card-wide">
+                  <div class="card-header">
+                    <h3>Level A Baseline Ladder (R0–R5): Re-Entry Accuracy, Probabilistic NLL &amp; Downstream Full-Pitch Impact</h3>
+                    <div class="badges"><span class="badge badge-bench">10 Matches (LOMO + ZS)</span> <span class="badge badge-sim">5% Noisy Team</span></div>
+                  </div>
+                  
+                <div class="media-wrap">
+                  <a href="images/01_level_a_method_ladder_and_downstream.png" target="_blank" title="Open full-resolution PNG">
+                    <img src="images/01_level_a_method_ladder_and_downstream.png" alt="Level A Baseline Ladder (R0–R5): Re-Entry Accuracy, Probabilistic NLL &amp; Downstream Full-Pitch Impact" loading="lazy" />
+                  </a>
+                </div>
+                <div class="asset-links">
+                  <a href="images/01_level_a_method_ladder_and_downstream.png" target="_blank">Open PNG</a>
+                  <a href="images/01_level_a_method_ladder_and_downstream.svg" target="_blank">Open SVG (Vector)</a>
+                </div>
+                  <p class="caption">Progression from R0 (no association) through R5 (global 1-to-1 Hungarian + JPDA marginals with I_unknown abstention): R5 cuts false re-entries ~3.5–4x relative to nearest-position matching while recovering ~85–90% of the downstream full-pitch B5+NegEv reconstruction gap to persistent-ID tracking.</p>
+                  <div class="provenance"><strong>Provenance:</strong> Sources: week6_level_a_results.json | Split: DFL 7-match LOMO + Metrica 3-match zero-shot | Policy: medium_broadcast (realistic_primary uncertain camera) | GT shown: Metrics only</div>
+                </article><article class="card card-wide">
+                  <div class="card-header">
+                    <h3>Observability Decay by Gap Duration, Abstention Pareto Frontier &amp; Hard Strata</h3>
+                    <div class="badges"><span class="badge badge-audit">Gap Decay &amp; Abstention</span></div>
+                  </div>
+                  
+                <div class="media-wrap">
+                  <a href="images/02_gap_duration_and_abstention_pareto.png" target="_blank" title="Open full-resolution PNG">
+                    <img src="images/02_gap_duration_and_abstention_pareto.png" alt="Observability Decay by Gap Duration, Abstention Pareto Frontier &amp; Hard Strata" loading="lazy" />
+                  </a>
+                </div>
+                <div class="asset-links">
+                  <a href="images/02_gap_duration_and_abstention_pareto.png" target="_blank">Open PNG</a>
+                  <a href="images/02_gap_duration_and_abstention_pareto.svg" target="_blank">Open SVG (Vector)</a>
+                </div>
+                  <p class="caption">Short gaps (&lt;=2 s) achieve ~98–99% recovery, whereas gaps &gt;10 s without visual Re-ID trigger ~45% honest abstention (maintaining high precision when accepting). Sweeping tau traces a smooth risk-coverage frontier.</p>
+                  <div class="provenance"><strong>Provenance:</strong> Sources: week6_level_a_results.json | Split: DFL 7-match LOMO + Metrica 3-match zero-shot | Policy: medium_broadcast | GT shown: Metrics only</div>
+                </article><article class="card card-wide">
+                  <div class="card-header">
+                    <h3>Per-Match False-Match Suppression &amp; Downstream Full-Pitch MDE Recovery (10/10 Matches)</h3>
+                    <div class="badges"><span class="badge badge-bench">10/10 Per-Match</span></div>
+                  </div>
+                  
+                <div class="media-wrap">
+                  <a href="images/06_downstream_corruption_and_recovery.png" target="_blank" title="Open full-resolution PNG">
+                    <img src="images/06_downstream_corruption_and_recovery.png" alt="Per-Match False-Match Suppression &amp; Downstream Full-Pitch MDE Recovery (10/10 Matches)" loading="lazy" />
+                  </a>
+                </div>
+                <div class="asset-links">
+                  <a href="images/06_downstream_corruption_and_recovery.png" target="_blank">Open PNG</a>
+                  <a href="images/06_downstream_corruption_and_recovery.svg" target="_blank">Open SVG (Vector)</a>
+                </div>
+                  <p class="caption">Across all 7 DFL LOMO and 3 Metrica zero-shot matches, R5 slashes false re-entry links relative to R1 and recovers nearly the entire downstream B5+NegEv off-screen accuracy gap between fragmented R0 tracking and oracle persistent-ID tracking.</p>
+                  <div class="provenance"><strong>Provenance:</strong> Sources: week6_level_a_results.json | Split: All 10 held-out matches (7 DFL + 3 Metrica) | Policy: medium_broadcast | GT shown: Metrics only</div>
+                </article><article class="card card-wide">
+                  <div class="card-header">
+                    <h3>Robustness Ablations: Team-Label Corruption, Spatial Priors (B2/B5/B5+NegEv) &amp; 4 Camera Policies</h3>
+                    <div class="badges"><span class="badge badge-audit">Team Noise / Prior / 4 Policies</span></div>
+                  </div>
+                  
+                <div class="media-wrap">
+                  <a href="images/03_ablations_team_noise_prior_policies.png" target="_blank" title="Open full-resolution PNG">
+                    <img src="images/03_ablations_team_noise_prior_policies.png" alt="Robustness Ablations: Team-Label Corruption, Spatial Priors (B2/B5/B5+NegEv) &amp; 4 Camera Policies" loading="lazy" />
+                  </a>
+                </div>
+                <div class="asset-links">
+                  <a href="images/03_ablations_team_noise_prior_policies.png" target="_blank">Open PNG</a>
+                  <a href="images/03_ablations_team_noise_prior_policies.svg" target="_blank">Open SVG (Vector)</a>
+                </div>
+                  <p class="caption">Soft probabilistic team modeling degrades smoothly up to 30% label corruption and full team drop; adding Week 4 B5 and Week 5 negative-evidence priors progressively reduces association NLL; R5 beats R1 across all 4 broadcast camera policies.</p>
+                  <div class="provenance"><strong>Provenance:</strong> Sources: week6_level_a_results.json | Split: DFL-MAT-J03WMX ablation suite | Policy: All 4 policies | GT shown: Metrics only</div>
+                </article>
+              </div>
+            </section><section id="level-b-soccernet" class="section">
+              <div class="section-head">
+                <h2>3. Level B Real Broadcast Evidence (SoccerNet GSR 2024 Valid)</h2>
+                <p>Real 1080p broadcast sequences with real camera exits, real visual occlusions, and strictly causal torso+shorts RGB appearance descriptors (zero ground-truth team labels).</p>
+              </div>
+              <div class="grid grid-single">
+                <article class="card card-wide">
+                  <div class="card-header">
+                    <h3>Level B Real Broadcast Evidence (SoccerNet GSR 2024): Geometry-Only vs. Causal 1080p Visual Appearance</h3>
+                    <div class="badges"><span class="badge badge-bench">58 Real Broadcast Clips</span> <span class="badge badge-audit">15 Real 1080p Crop Clips</span></div>
+                  </div>
+                  
+                <div class="media-wrap">
+                  <a href="images/04_level_b_real_soccernet_gsr.png" target="_blank" title="Open full-resolution PNG">
+                    <img src="images/04_level_b_real_soccernet_gsr.png" alt="Level B Real Broadcast Evidence (SoccerNet GSR 2024): Geometry-Only vs. Causal 1080p Visual Appearance" loading="lazy" />
+                  </a>
+                </div>
+                <div class="asset-links">
+                  <a href="images/04_level_b_real_soccernet_gsr.png" target="_blank">Open PNG</a>
+                  <a href="images/04_level_b_real_soccernet_gsr.svg" target="_blank">Open SVG (Vector)</a>
+                </div>
+                  <p class="caption">On real 1080p broadcast footage (SoccerNet GSR valid.zip), probabilistic abstention cuts false matches 4.7x vs nearest-position (36.3% -&gt; 7.8% across 58 clips), and adding strictly causal torso+shorts RGB crop descriptors improves F1 on 15/15 sequences without ground-truth team labels.</p>
+                  <div class="provenance"><strong>Provenance:</strong> Sources: week6_level_b_soccernet_results.json | Split: 58 real SoccerNet GSR sequences (15 with 1080p RGB crops) | Policy: Real broadcast camera (SoccerNet GSR) | GT shown: Metrics only</div>
+                </article>
+              </div>
+            </section>
+
+  <section id="reproducibility" class="section">
+    <div class="section-head">
+      <h2>Underlying Reports, Provenance &amp; Regeneration</h2>
+      <p>Every figure and video in this showcase is generated directly from validated benchmark/audit JSON outputs and normalized 5 Hz tracking caches (see <code>manifest.json</code>).</p>
+    </div>
+    <div class="overview-box">
+      <h3>Authoritative Research Reports &amp; Outputs</h3>
+      <ul><li><code>docs/WEEK6_IDENTITY_CONTINUITY_AND_REENTRY.md</code> — Complete Week 6 technical report (data audit, Levels A/B/C, R0–R5 results, ablations, downstream impact, honest answers).</li>
+<li><code>docs/WEEK5_CAMERA_AWARE_NEGATIVE_EVIDENCE.md</code> — Week 5 + 5.1 camera-aware negative-evidence foundation.</li>
+<li><code>docs/EXPERIMENT_OUTPUT_STANDARD.md</code> — Permanent GoalX weekly visual &amp; provenance standard.</li></ul>
+      <h3>Exact Showcase Regeneration Commands</h3>
+      <pre class="code-block"># 1. Run Level A 10-match benchmark (7 DFL LOMO + 3 Metrica zero-shot + ablations)
+.\.venv312\Scripts\python.exe research/real_data/evaluation/week6_benchmark.py
+
+# 2. Run Level B real SoccerNet GSR benchmark (58 clips + 15 real 1080p RGB crop clips)
+.\.venv312\Scripts\python.exe research/real_data/evaluation/week6_level_b_soccernet.py
+
+# 3. Regenerate Week 6 visual showcase (6 PNG/SVG + 1 MP4/GIF + HTML + manifest + ZIP)
+.\.venv312\Scripts\python.exe research/real_data/visualisation/build_week6_showcase.py</pre>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="container">
+    GoalX Visual Research Showcase &mdash; Generated programmatically from verified DFL/IDSSE (7 matches) and Metrica Sports (3 matches) tracking benchmarks. All hidden ground-truth overlays in animations and pitch diagrams are strictly evaluation-only.
+  </div>
+</footer>
+</body>
+</html>

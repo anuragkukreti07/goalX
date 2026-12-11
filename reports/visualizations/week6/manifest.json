@@ -1,0 +1,270 @@
+{
+  "showcase_id": "goalx_week6_identity_reentry_v1",
+  "generated_at_utc": "2026-12-11 05:53 UTC",
+  "commit_sha": "cf5fed0a43fa76f273fb061885507ecc762210a9",
+  "html_gallery": "index.html",
+  "n_static_figures": 6,
+  "n_videos": 1,
+  "assets": [
+    {
+      "output_filename": "images/01_level_a_method_ladder_and_downstream.png",
+      "asset_type": "png",
+      "id": "w6_fig01_ladder",
+      "description": "Level A Baseline Ladder (R0\u2013R5): Re-Entry Accuracy, Probabilistic NLL & Downstream Full-Pitch Impact",
+      "source_files": [
+        "week6_level_a_results.json"
+      ],
+      "dataset": "DFL 7-match LOMO + Metrica 3-match zero-shot",
+      "method": "R0-R5 (Week 6 Identity Association)",
+      "camera_policy": "medium_broadcast (realistic_primary uncertain camera)",
+      "evaluation_split": "DFL 7-match LOMO + Metrica 3-match zero-shot",
+      "commit_sha": "cf5fed0a43fa76f273fb061885507ecc762210a9",
+      "shows_ground_truth": false,
+      "contains_synthetic_camera_or_dropout": true,
+      "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_week6_showcase.py"
+    },
+    {
+      "output_filename": "images/01_level_a_method_ladder_and_downstream.svg",
+      "asset_type": "svg",
+      "id": "w6_fig01_ladder",
+      "description": "Level A Baseline Ladder (R0\u2013R5): Re-Entry Accuracy, Probabilistic NLL & Downstream Full-Pitch Impact",
+      "source_files": [
+        "week6_level_a_results.json"
+      ],
+      "dataset": "DFL 7-match LOMO + Metrica 3-match zero-shot",
+      "method": "R0-R5 (Week 6 Identity Association)",
+      "camera_policy": "medium_broadcast (realistic_primary uncertain camera)",
+      "evaluation_split": "DFL 7-match LOMO + Metrica 3-match zero-shot",
+      "commit_sha": "cf5fed0a43fa76f273fb061885507ecc762210a9",
+      "shows_ground_truth": false,
+      "contains_synthetic_camera_or_dropout": true,
+      "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_week6_showcase.py"
+    },
+    {
+      "output_filename": "images/02_gap_duration_and_abstention_pareto.png",
+      "asset_type": "png",
+      "id": "w6_fig02_gaps_pareto",
+      "description": "Observability Decay by Gap Duration, Abstention Pareto Frontier & Hard Strata",
+      "source_files": [
+        "week6_level_a_results.json"
+      ],
+      "dataset": "DFL 7-match LOMO + Metrica 3-match zero-shot",
+      "method": "R0-R5 (Week 6 Identity Association)",
+      "camera_policy": "medium_broadcast",
+      "evaluation_split": "DFL 7-match LOMO + Metrica 3-match zero-shot",
+      "commit_sha": "cf5fed0a43fa76f273fb061885507ecc762210a9",
+      "shows_ground_truth": false,
+      "contains_synthetic_camera_or_dropout": true,
+      "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_week6_showcase.py"
+    },
+    {
+      "output_filename": "images/02_gap_duration_and_abstention_pareto.svg",
+      "asset_type": "svg",
+      "id": "w6_fig02_gaps_pareto",
+      "description": "Observability Decay by Gap Duration, Abstention Pareto Frontier & Hard Strata",
+      "source_files": [
+        "week6_level_a_results.json"
+      ],
+      "dataset": "DFL 7-match LOMO + Metrica 3-match zero-shot",
+      "method": "R0-R5 (Week 6 Identity Association)",
+      "camera_policy": "medium_broadcast",
+      "evaluation_split": "DFL 7-match LOMO + Metrica 3-match zero-shot",
+      "commit_sha": "cf5fed0a43fa76f273fb061885507ecc762210a9",
+      "shows_ground_truth": false,
+      "contains_synthetic_camera_or_dropout": true,
+      "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_week6_showcase.py"
+    },
+    {
+      "output_filename": "images/03_ablations_team_noise_prior_policies.png",
+      "asset_type": "png",
+      "id": "w6_fig03_ablations",
+      "description": "Robustness Ablations: Team-Label Corruption, Spatial Priors (B2/B5/B5+NegEv) & 4 Camera Policies",
+      "source_files": [
+        "week6_level_a_results.json"
+      ],
+      "dataset": "DFL-MAT-J03WMX ablation suite",
+      "method": "R0-R5 (Week 6 Identity Association)",
+      "camera_policy": "All 4 policies",
+      "evaluation_split": "DFL-MAT-J03WMX ablation suite",
+      "commit_sha": "cf5fed0a43fa76f273fb061885507ecc762210a9",
+      "shows_ground_truth": false,
+      "contains_synthetic_camera_or_dropout": true,
+      "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_week6_showcase.py"
+    },
+    {
+      "output_filename": "images/03_ablations_team_noise_prior_policies.svg",
+      "asset_type": "svg",
+      "id": "w6_fig03_ablations",
+      "description": "Robustness Ablations: Team-Label Corruption, Spatial Priors (B2/B5/B5+NegEv) & 4 Camera Policies",
+      "source_files": [
+        "week6_level_a_results.json"
+      ],
+      "dataset": "DFL-MAT-J03WMX ablation suite",
+      "method": "R0-R5 (Week 6 Identity Association)",
+      "camera_policy": "All 4 policies",
+      "evaluation_split": "DFL-MAT-J03WMX ablation suite",
+      "commit_sha": "cf5fed0a43fa76f273fb061885507ecc762210a9",
+      "shows_ground_truth": false,
+      "contains_synthetic_camera_or_dropout": true,
+      "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_week6_showcase.py"
+    },
+    {
+      "output_filename": "images/04_level_b_real_soccernet_gsr.png",
+      "asset_type": "png",
+      "id": "w6_fig04_level_b_soccernet",
+      "description": "Level B Real Broadcast Evidence (SoccerNet GSR 2024): Geometry-Only vs. Causal 1080p Visual Appearance",
+      "source_files": [
+        "week6_level_b_soccernet_results.json"
+      ],
+      "dataset": "58 real SoccerNet GSR sequences (15 with 1080p RGB crops)",
+      "method": "R0-R5 (Week 6 Identity Association)",
+      "camera_policy": "Real broadcast camera (SoccerNet GSR)",
+      "evaluation_split": "58 real SoccerNet GSR sequences (15 with 1080p RGB crops)",
+      "commit_sha": "cf5fed0a43fa76f273fb061885507ecc762210a9",
+      "shows_ground_truth": false,
+      "contains_synthetic_camera_or_dropout": false,
+      "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_week6_showcase.py"
+    },
+    {
+      "output_filename": "images/04_level_b_real_soccernet_gsr.svg",
+      "asset_type": "svg",
+      "id": "w6_fig04_level_b_soccernet",
+      "description": "Level B Real Broadcast Evidence (SoccerNet GSR 2024): Geometry-Only vs. Causal 1080p Visual Appearance",
+      "source_files": [
+        "week6_level_b_soccernet_results.json"
+      ],
+      "dataset": "58 real SoccerNet GSR sequences (15 with 1080p RGB crops)",
+      "method": "R0-R5 (Week 6 Identity Association)",
+      "camera_policy": "Real broadcast camera (SoccerNet GSR)",
+      "evaluation_split": "58 real SoccerNet GSR sequences (15 with 1080p RGB crops)",
+      "commit_sha": "cf5fed0a43fa76f273fb061885507ecc762210a9",
+      "shows_ground_truth": false,
+      "contains_synthetic_camera_or_dropout": false,
+      "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_week6_showcase.py"
+    },
+    {
+      "output_filename": "images/05_pitch_reentry_cases_accepted_simultaneous_abstained.png",
+      "asset_type": "png",
+      "id": "w6_fig05_pitch_cases",
+      "description": "Real Pitch Diagrams: Accepted Re-Entry, Simultaneous 1-to-1 Re-Entries & Ambiguous Abstention",
+      "source_files": [
+        "week6_level_a_results.json",
+        "week2_cache/dfl_idsse__DFL-MAT-J03WMX__p2__fps5.npz"
+      ],
+      "dataset": "DFL-MAT-J03WMX Period 2 case snapshots",
+      "method": "R0-R5 (Week 6 Identity Association)",
+      "camera_policy": "medium_broadcast (realistic_primary uncertain camera)",
+      "evaluation_split": "DFL-MAT-J03WMX Period 2 case snapshots",
+      "commit_sha": "cf5fed0a43fa76f273fb061885507ecc762210a9",
+      "shows_ground_truth": true,
+      "contains_synthetic_camera_or_dropout": true,
+      "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_week6_showcase.py"
+    },
+    {
+      "output_filename": "images/05_pitch_reentry_cases_accepted_simultaneous_abstained.svg",
+      "asset_type": "svg",
+      "id": "w6_fig05_pitch_cases",
+      "description": "Real Pitch Diagrams: Accepted Re-Entry, Simultaneous 1-to-1 Re-Entries & Ambiguous Abstention",
+      "source_files": [
+        "week6_level_a_results.json",
+        "week2_cache/dfl_idsse__DFL-MAT-J03WMX__p2__fps5.npz"
+      ],
+      "dataset": "DFL-MAT-J03WMX Period 2 case snapshots",
+      "method": "R0-R5 (Week 6 Identity Association)",
+      "camera_policy": "medium_broadcast (realistic_primary uncertain camera)",
+      "evaluation_split": "DFL-MAT-J03WMX Period 2 case snapshots",
+      "commit_sha": "cf5fed0a43fa76f273fb061885507ecc762210a9",
+      "shows_ground_truth": true,
+      "contains_synthetic_camera_or_dropout": true,
+      "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_week6_showcase.py"
+    },
+    {
+      "output_filename": "images/06_downstream_corruption_and_recovery.png",
+      "asset_type": "png",
+      "id": "w6_fig06_per_match_downstream",
+      "description": "Per-Match False-Match Suppression & Downstream Full-Pitch MDE Recovery (10/10 Matches)",
+      "source_files": [
+        "week6_level_a_results.json"
+      ],
+      "dataset": "All 10 held-out matches (7 DFL + 3 Metrica)",
+      "method": "R0-R5 (Week 6 Identity Association)",
+      "camera_policy": "medium_broadcast",
+      "evaluation_split": "All 10 held-out matches (7 DFL + 3 Metrica)",
+      "commit_sha": "cf5fed0a43fa76f273fb061885507ecc762210a9",
+      "shows_ground_truth": false,
+      "contains_synthetic_camera_or_dropout": true,
+      "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_week6_showcase.py"
+    },
+    {
+      "output_filename": "images/06_downstream_corruption_and_recovery.svg",
+      "asset_type": "svg",
+      "id": "w6_fig06_per_match_downstream",
+      "description": "Per-Match False-Match Suppression & Downstream Full-Pitch MDE Recovery (10/10 Matches)",
+      "source_files": [
+        "week6_level_a_results.json"
+      ],
+      "dataset": "All 10 held-out matches (7 DFL + 3 Metrica)",
+      "method": "R0-R5 (Week 6 Identity Association)",
+      "camera_policy": "medium_broadcast",
+      "evaluation_split": "All 10 held-out matches (7 DFL + 3 Metrica)",
+      "commit_sha": "cf5fed0a43fa76f273fb061885507ecc762210a9",
+      "shows_ground_truth": false,
+      "contains_synthetic_camera_or_dropout": true,
+      "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_week6_showcase.py"
+    },
+    {
+      "output_filename": "videos/01_identity_continuity_reentry_replay.mp4",
+      "asset_type": "mp4",
+      "id": "w6_vid01_reentry_replay",
+      "description": "Animation: Online Identity Continuity & Probabilistic Re-Entry Filtering (DFL-MAT-J03WMX P2)",
+      "source_files": [
+        "week6_level_a_results.json",
+        "week2_cache/dfl_idsse__DFL-MAT-J03WMX__p2__fps5.npz"
+      ],
+      "dataset": "DFL-MAT-J03WMX Period 2 (212.8\u2013227.6 s)",
+      "method": "R5_global_bipartite (B5+NegEv prior, 5% noisy team, realistic_primary uncertain camera)",
+      "camera_policy": "medium_broadcast",
+      "evaluation_split": "DFL-MAT-J03WMX Period 2 (212.8\u2013227.6 s)",
+      "commit_sha": "cf5fed0a43fa76f273fb061885507ecc762210a9",
+      "shows_ground_truth": true,
+      "contains_synthetic_camera_or_dropout": true,
+      "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_week6_showcase.py"
+    },
+    {
+      "output_filename": "videos/01_identity_continuity_reentry_replay.gif",
+      "asset_type": "gif",
+      "id": "w6_vid01_reentry_replay",
+      "description": "Animation: Online Identity Continuity & Probabilistic Re-Entry Filtering (DFL-MAT-J03WMX P2)",
+      "source_files": [
+        "week6_level_a_results.json",
+        "week2_cache/dfl_idsse__DFL-MAT-J03WMX__p2__fps5.npz"
+      ],
+      "dataset": "DFL-MAT-J03WMX Period 2 (212.8\u2013227.6 s)",
+      "method": "R5_global_bipartite (B5+NegEv prior, 5% noisy team, realistic_primary uncertain camera)",
+      "camera_policy": "medium_broadcast",
+      "evaluation_split": "DFL-MAT-J03WMX Period 2 (212.8\u2013227.6 s)",
+      "commit_sha": "cf5fed0a43fa76f273fb061885507ecc762210a9",
+      "shows_ground_truth": true,
+      "contains_synthetic_camera_or_dropout": true,
+      "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_week6_showcase.py"
+    },
+    {
+      "output_filename": "videos/01_identity_continuity_reentry_replay_poster.png",
+      "asset_type": "png",
+      "id": "w6_vid01_reentry_replay",
+      "description": "Animation: Online Identity Continuity & Probabilistic Re-Entry Filtering (DFL-MAT-J03WMX P2)",
+      "source_files": [
+        "week6_level_a_results.json",
+        "week2_cache/dfl_idsse__DFL-MAT-J03WMX__p2__fps5.npz"
+      ],
+      "dataset": "DFL-MAT-J03WMX Period 2 (212.8\u2013227.6 s)",
+      "method": "R5_global_bipartite (B5+NegEv prior, 5% noisy team, realistic_primary uncertain camera)",
+      "camera_policy": "medium_broadcast",
+      "evaluation_split": "DFL-MAT-J03WMX Period 2 (212.8\u2013227.6 s)",
+      "commit_sha": "cf5fed0a43fa76f273fb061885507ecc762210a9",
+      "shows_ground_truth": true,
+      "contains_synthetic_camera_or_dropout": true,
+      "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_week6_showcase.py"
+    }
+  ]
+}
