@@ -1,19 +1,61 @@
 {
-  "showcase_id": "goalx_week6_identity_reentry_v1_1",
-  "generated_at_utc": "2026-12-11 07:30 UTC",
+  "showcase_id": "goalx_week6_identity_reentry_v1_2",
+  "generated_at_utc": "2026-12-11 09:18 UTC",
   "provenance": {
-    "benchmark_baseline_commit": "cf5fed0a43fa76f273fb061885507ecc762210a9",
-    "locked_week6_commit": "414571e0333df1a0ad9e7377860b0c3a1492ae48",
-    "generator_revision": "414571e0333df1a0ad9e7377860b0c3a1492ae48",
-    "experiment_config": "research/real_data/configs/week6_identity.json",
+    "week6_benchmark_baseline_commit": "cf5fed0a43fa76f273fb061885507ecc762210a9",
+    "locked_week6_experiment_commit": "414571e0333df1a0ad9e7377860b0c3a1492ae48",
+    "week6_1_closure_audit_commit": "bf10d9fec5b1b34fef3284eab69634f39485891b",
+    "generator_source": {
+      "script_path": "research/real_data/visualisation/build_week6_showcase.py",
+      "script_sha256": "20fac9290e96c47499d153bd1c82bf6abec752a99d004d5a6b075e6bd8b69466",
+      "script_git_blob": "8ed2350241fe0c48b1e15b0e25c29cf555b2190b",
+      "theme_path": "research/real_data/visualisation/pitch_theme.py",
+      "theme_sha256": "6bdc42e99a3e4a24da967e65a45c185541f14790ae8032f92cff5ed282d80360",
+      "theme_git_blob": "d66f0c6a3191f45d0c380089480d4a1a35db33ba",
+      "experiment_config_path": "research/real_data/configs/week6_identity.json",
+      "experiment_config_sha256": "34bb9b439e61340fea6109c92f33fa34f7bbe3b520931f061d2f573e1608002c",
+      "experiment_config_git_blob": "740144860b9cb60f694231a8472d78a3cea0ea6f",
+      "base_head_at_generation": "bf10d9fec5b1b34fef3284eab69634f39485891b",
+      "working_tree_dirty_at_generation": true
+    },
     "evaluation_result_sources": [
-      "data/external/normalized/week6_outputs/week6_level_a_results.json",
-      "data/external/normalized/week6_outputs/week6_level_b_soccernet_results.json",
-      "data/external/normalized/week6_outputs/week6_1_closure_audit_results.json"
-    ],
-    "final_committed_asset_revision": "recorded_in_git_commit_history_upon_commit"
+      {
+        "path": "data/external/normalized/week6_outputs/week6_level_a_results.json",
+        "experiment_id": "goalx_week6_identity_continuity_reentry_v1",
+        "sha256": "005bcc8471e5bf558f06dd7ff3cdafbb17cb0fcb10c181325bde35d5dad497aa",
+        "producer_script": "research/real_data/evaluation/week6_benchmark.py",
+        "source_commit": "414571e0333df1a0ad9e7377860b0c3a1492ae48",
+        "producer_script_sha256_at_source_commit": "196dfc0262b0199afa0902eb788d9fa194de722c0d4033a996c964b833e0d804",
+        "producer_script_git_blob_at_source_commit": "ecbda916963445446d23a07319790ee19a0b7d43"
+      },
+      {
+        "path": "data/external/normalized/week6_outputs/week6_level_b_soccernet_results.json",
+        "experiment_id": "goalx_week6_level_b_soccernet_gsr_v1",
+        "sha256": "385380ff5f5becf77886bbbc17b26cedf5b23da4e199d8792f7198ab4e3c6be2",
+        "producer_script": "research/real_data/evaluation/week6_level_b_soccernet.py",
+        "source_commit": "414571e0333df1a0ad9e7377860b0c3a1492ae48",
+        "producer_script_sha256_at_source_commit": "5c359f84da8830e5685fe95cfc9d40fe403f8b58ccbeb7e10d045790db5ee455",
+        "producer_script_git_blob_at_source_commit": "c5e31cc7fec8f1da1af525a475fe32e54eb4c815"
+      },
+      {
+        "path": "data/external/normalized/week6_outputs/week6_1_closure_audit_results.json",
+        "experiment_id": "goalx_week6_1_scientific_closure_audit_v1",
+        "sha256": "8485acd9fd410d49384405afb5e29cdf03449578ac9cdcfcd9637040a314ea41",
+        "producer_script": "research/real_data/evaluation/week6_1_closure_audit.py",
+        "source_commit": "bf10d9fec5b1b34fef3284eab69634f39485891b",
+        "producer_script_sha256_at_source_commit": "d45b7bc2298e13506e47d2da4482e54b07fb2189b1842ad02d4a337a3fc9137e",
+        "producer_script_git_blob_at_source_commit": "e6f342612ce7c9cbf9e62f1d746bde556936338b"
+      },
+      {
+        "path": "data/external/normalized/week6_outputs/week6_1_1_consistency_audit.json",
+        "experiment_id": "week6_1_1_r5_candidate_graph_consistency_audit",
+        "sha256": "d296722a0ce243ed87709e5f55baf87eb92bbe4af2d1bd7bc106a74fe3dc3b08",
+        "producer_script": "research/real_data/evaluation/week6_1_1_consistency_audit.py",
+        "producer_script_sha256": "af995700d0a4b73e79ff64ed8cf66740127dc6b0b04062dd4b082684f91b0f55",
+        "producer_script_git_blob": "29a5b0bbd1eb5e4e7248bd11c03b7d0e93af1912"
+      }
+    ]
   },
-  "commit_sha": "414571e0333df1a0ad9e7377860b0c3a1492ae48",
   "html_gallery": "index.html",
   "n_static_figures": 6,
   "n_videos": 1,
@@ -26,11 +68,12 @@
       "source_files": [
         "week6_level_a_results.json"
       ],
+      "source_experiment_commit": "414571e0333df1a0ad9e7377860b0c3a1492ae48",
+      "generator_script_sha256": "20fac9290e96c47499d153bd1c82bf6abec752a99d004d5a6b075e6bd8b69466",
       "dataset": "DFL 7-match LOMO + Metrica 3-match zero-shot",
       "method": "R0-R5 (Week 6 Identity Association)",
       "camera_policy": "medium_broadcast (realistic_primary uncertain camera)",
       "evaluation_split": "DFL 7-match LOMO + Metrica 3-match zero-shot",
-      "commit_sha": "414571e0333df1a0ad9e7377860b0c3a1492ae48",
       "shows_ground_truth": false,
       "contains_synthetic_camera_or_dropout": true,
       "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_week6_showcase.py"
@@ -43,11 +86,12 @@
       "source_files": [
         "week6_level_a_results.json"
       ],
+      "source_experiment_commit": "414571e0333df1a0ad9e7377860b0c3a1492ae48",
+      "generator_script_sha256": "20fac9290e96c47499d153bd1c82bf6abec752a99d004d5a6b075e6bd8b69466",
       "dataset": "DFL 7-match LOMO + Metrica 3-match zero-shot",
       "method": "R0-R5 (Week 6 Identity Association)",
       "camera_policy": "medium_broadcast (realistic_primary uncertain camera)",
       "evaluation_split": "DFL 7-match LOMO + Metrica 3-match zero-shot",
-      "commit_sha": "414571e0333df1a0ad9e7377860b0c3a1492ae48",
       "shows_ground_truth": false,
       "contains_synthetic_camera_or_dropout": true,
       "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_week6_showcase.py"
@@ -60,11 +104,12 @@
       "source_files": [
         "week6_level_a_results.json"
       ],
+      "source_experiment_commit": "414571e0333df1a0ad9e7377860b0c3a1492ae48",
+      "generator_script_sha256": "20fac9290e96c47499d153bd1c82bf6abec752a99d004d5a6b075e6bd8b69466",
       "dataset": "DFL 7-match LOMO + Metrica 3-match zero-shot",
       "method": "R0-R5 (Week 6 Identity Association)",
       "camera_policy": "medium_broadcast",
       "evaluation_split": "DFL 7-match LOMO + Metrica 3-match zero-shot",
-      "commit_sha": "414571e0333df1a0ad9e7377860b0c3a1492ae48",
       "shows_ground_truth": false,
       "contains_synthetic_camera_or_dropout": true,
       "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_week6_showcase.py"
@@ -77,11 +122,12 @@
       "source_files": [
         "week6_level_a_results.json"
       ],
+      "source_experiment_commit": "414571e0333df1a0ad9e7377860b0c3a1492ae48",
+      "generator_script_sha256": "20fac9290e96c47499d153bd1c82bf6abec752a99d004d5a6b075e6bd8b69466",
       "dataset": "DFL 7-match LOMO + Metrica 3-match zero-shot",
       "method": "R0-R5 (Week 6 Identity Association)",
       "camera_policy": "medium_broadcast",
       "evaluation_split": "DFL 7-match LOMO + Metrica 3-match zero-shot",
-      "commit_sha": "414571e0333df1a0ad9e7377860b0c3a1492ae48",
       "shows_ground_truth": false,
       "contains_synthetic_camera_or_dropout": true,
       "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_week6_showcase.py"
@@ -94,11 +140,12 @@
       "source_files": [
         "week6_level_a_results.json"
       ],
+      "source_experiment_commit": "414571e0333df1a0ad9e7377860b0c3a1492ae48",
+      "generator_script_sha256": "20fac9290e96c47499d153bd1c82bf6abec752a99d004d5a6b075e6bd8b69466",
       "dataset": "DFL-MAT-J03WMX ablation suite",
       "method": "R0-R5 (Week 6 Identity Association)",
       "camera_policy": "All 4 policies",
       "evaluation_split": "DFL-MAT-J03WMX ablation suite",
-      "commit_sha": "414571e0333df1a0ad9e7377860b0c3a1492ae48",
       "shows_ground_truth": false,
       "contains_synthetic_camera_or_dropout": true,
       "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_week6_showcase.py"
@@ -111,11 +158,12 @@
       "source_files": [
         "week6_level_a_results.json"
       ],
+      "source_experiment_commit": "414571e0333df1a0ad9e7377860b0c3a1492ae48",
+      "generator_script_sha256": "20fac9290e96c47499d153bd1c82bf6abec752a99d004d5a6b075e6bd8b69466",
       "dataset": "DFL-MAT-J03WMX ablation suite",
       "method": "R0-R5 (Week 6 Identity Association)",
       "camera_policy": "All 4 policies",
       "evaluation_split": "DFL-MAT-J03WMX ablation suite",
-      "commit_sha": "414571e0333df1a0ad9e7377860b0c3a1492ae48",
       "shows_ground_truth": false,
       "contains_synthetic_camera_or_dropout": true,
       "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_week6_showcase.py"
@@ -128,11 +176,12 @@
       "source_files": [
         "week6_level_b_soccernet_results.json"
       ],
+      "source_experiment_commit": "414571e0333df1a0ad9e7377860b0c3a1492ae48",
+      "generator_script_sha256": "20fac9290e96c47499d153bd1c82bf6abec752a99d004d5a6b075e6bd8b69466",
       "dataset": "58 real SoccerNet GSR sequences (15 with 1080p RGB crops)",
       "method": "R0-R5 (Week 6 Identity Association)",
       "camera_policy": "Real broadcast camera (SoccerNet GSR)",
       "evaluation_split": "58 real SoccerNet GSR sequences (15 with 1080p RGB crops)",
-      "commit_sha": "414571e0333df1a0ad9e7377860b0c3a1492ae48",
       "shows_ground_truth": false,
       "contains_synthetic_camera_or_dropout": false,
       "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_week6_showcase.py"
@@ -145,11 +194,12 @@
       "source_files": [
         "week6_level_b_soccernet_results.json"
       ],
+      "source_experiment_commit": "414571e0333df1a0ad9e7377860b0c3a1492ae48",
+      "generator_script_sha256": "20fac9290e96c47499d153bd1c82bf6abec752a99d004d5a6b075e6bd8b69466",
       "dataset": "58 real SoccerNet GSR sequences (15 with 1080p RGB crops)",
       "method": "R0-R5 (Week 6 Identity Association)",
       "camera_policy": "Real broadcast camera (SoccerNet GSR)",
       "evaluation_split": "58 real SoccerNet GSR sequences (15 with 1080p RGB crops)",
-      "commit_sha": "414571e0333df1a0ad9e7377860b0c3a1492ae48",
       "shows_ground_truth": false,
       "contains_synthetic_camera_or_dropout": false,
       "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_week6_showcase.py"
@@ -163,11 +213,12 @@
         "week6_level_a_results.json",
         "week2_cache/dfl_idsse__DFL-MAT-J03WMX__p2__fps5.npz"
       ],
+      "source_experiment_commit": "414571e0333df1a0ad9e7377860b0c3a1492ae48",
+      "generator_script_sha256": "20fac9290e96c47499d153bd1c82bf6abec752a99d004d5a6b075e6bd8b69466",
       "dataset": "DFL-MAT-J03WMX Period 2 case snapshots",
       "method": "R0-R5 (Week 6 Identity Association)",
       "camera_policy": "medium_broadcast (realistic_primary uncertain camera)",
       "evaluation_split": "DFL-MAT-J03WMX Period 2 case snapshots",
-      "commit_sha": "414571e0333df1a0ad9e7377860b0c3a1492ae48",
       "shows_ground_truth": true,
       "contains_synthetic_camera_or_dropout": true,
       "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_week6_showcase.py"
@@ -181,11 +232,12 @@
         "week6_level_a_results.json",
         "week2_cache/dfl_idsse__DFL-MAT-J03WMX__p2__fps5.npz"
       ],
+      "source_experiment_commit": "414571e0333df1a0ad9e7377860b0c3a1492ae48",
+      "generator_script_sha256": "20fac9290e96c47499d153bd1c82bf6abec752a99d004d5a6b075e6bd8b69466",
       "dataset": "DFL-MAT-J03WMX Period 2 case snapshots",
       "method": "R0-R5 (Week 6 Identity Association)",
       "camera_policy": "medium_broadcast (realistic_primary uncertain camera)",
       "evaluation_split": "DFL-MAT-J03WMX Period 2 case snapshots",
-      "commit_sha": "414571e0333df1a0ad9e7377860b0c3a1492ae48",
       "shows_ground_truth": true,
       "contains_synthetic_camera_or_dropout": true,
       "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_week6_showcase.py"
@@ -198,11 +250,12 @@
       "source_files": [
         "week6_level_a_results.json"
       ],
+      "source_experiment_commit": "414571e0333df1a0ad9e7377860b0c3a1492ae48",
+      "generator_script_sha256": "20fac9290e96c47499d153bd1c82bf6abec752a99d004d5a6b075e6bd8b69466",
       "dataset": "All 10 held-out matches (7 DFL + 3 Metrica)",
       "method": "R0-R5 (Week 6 Identity Association)",
       "camera_policy": "medium_broadcast",
       "evaluation_split": "All 10 held-out matches (7 DFL + 3 Metrica)",
-      "commit_sha": "414571e0333df1a0ad9e7377860b0c3a1492ae48",
       "shows_ground_truth": false,
       "contains_synthetic_camera_or_dropout": true,
       "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_week6_showcase.py"
@@ -215,11 +268,12 @@
       "source_files": [
         "week6_level_a_results.json"
       ],
+      "source_experiment_commit": "414571e0333df1a0ad9e7377860b0c3a1492ae48",
+      "generator_script_sha256": "20fac9290e96c47499d153bd1c82bf6abec752a99d004d5a6b075e6bd8b69466",
       "dataset": "All 10 held-out matches (7 DFL + 3 Metrica)",
       "method": "R0-R5 (Week 6 Identity Association)",
       "camera_policy": "medium_broadcast",
       "evaluation_split": "All 10 held-out matches (7 DFL + 3 Metrica)",
-      "commit_sha": "414571e0333df1a0ad9e7377860b0c3a1492ae48",
       "shows_ground_truth": false,
       "contains_synthetic_camera_or_dropout": true,
       "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_week6_showcase.py"
@@ -233,11 +287,12 @@
         "week6_level_a_results.json",
         "week2_cache/dfl_idsse__DFL-MAT-J03WMX__p2__fps5.npz"
       ],
+      "source_experiment_commit": "414571e0333df1a0ad9e7377860b0c3a1492ae48",
+      "generator_script_sha256": "20fac9290e96c47499d153bd1c82bf6abec752a99d004d5a6b075e6bd8b69466",
       "dataset": "DFL-MAT-J03WMX Period 2 (199.2\u2013214.0 s)",
       "method": "R5_global_bipartite (B5+NegEv prior, 5% noisy team, realistic_primary uncertain camera)",
       "camera_policy": "medium_broadcast",
       "evaluation_split": "DFL-MAT-J03WMX Period 2 (199.2\u2013214.0 s)",
-      "commit_sha": "414571e0333df1a0ad9e7377860b0c3a1492ae48",
       "shows_ground_truth": true,
       "contains_synthetic_camera_or_dropout": true,
       "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_week6_showcase.py"
@@ -251,11 +306,12 @@
         "week6_level_a_results.json",
         "week2_cache/dfl_idsse__DFL-MAT-J03WMX__p2__fps5.npz"
       ],
+      "source_experiment_commit": "414571e0333df1a0ad9e7377860b0c3a1492ae48",
+      "generator_script_sha256": "20fac9290e96c47499d153bd1c82bf6abec752a99d004d5a6b075e6bd8b69466",
       "dataset": "DFL-MAT-J03WMX Period 2 (199.2\u2013214.0 s)",
       "method": "R5_global_bipartite (B5+NegEv prior, 5% noisy team, realistic_primary uncertain camera)",
       "camera_policy": "medium_broadcast",
       "evaluation_split": "DFL-MAT-J03WMX Period 2 (199.2\u2013214.0 s)",
-      "commit_sha": "414571e0333df1a0ad9e7377860b0c3a1492ae48",
       "shows_ground_truth": true,
       "contains_synthetic_camera_or_dropout": true,
       "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_week6_showcase.py"
@@ -269,11 +325,12 @@
         "week6_level_a_results.json",
         "week2_cache/dfl_idsse__DFL-MAT-J03WMX__p2__fps5.npz"
       ],
+      "source_experiment_commit": "414571e0333df1a0ad9e7377860b0c3a1492ae48",
+      "generator_script_sha256": "20fac9290e96c47499d153bd1c82bf6abec752a99d004d5a6b075e6bd8b69466",
       "dataset": "DFL-MAT-J03WMX Period 2 (199.2\u2013214.0 s)",
       "method": "R5_global_bipartite (B5+NegEv prior, 5% noisy team, realistic_primary uncertain camera)",
       "camera_policy": "medium_broadcast",
       "evaluation_split": "DFL-MAT-J03WMX Period 2 (199.2\u2013214.0 s)",
-      "commit_sha": "414571e0333df1a0ad9e7377860b0c3a1492ae48",
       "shows_ground_truth": true,
       "contains_synthetic_camera_or_dropout": true,
       "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_week6_showcase.py"

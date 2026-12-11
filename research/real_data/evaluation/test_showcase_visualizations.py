@@ -246,13 +246,22 @@ def test_week6_showcase_manifest_html_images_and_video_integrity():
     assert "Through Week 4.1" not in html, "Week 6 gallery must not display outdated Week 4.1 heading"
     prov = manifest.get("provenance", {})
     for req_k in (
-        "benchmark_baseline_commit",
-        "generator_revision",
-        "experiment_config",
+        "week6_benchmark_baseline_commit",
+        "locked_week6_experiment_commit",
+        "week6_1_closure_audit_commit",
+        "generator_source",
         "evaluation_result_sources",
-        "final_committed_asset_revision",
     ):
         assert req_k in prov and prov[req_k], f"Missing provenance key {req_k} in Week 6 manifest"
+    assert "final_committed_asset_revision" not in prov, "Placeholder revision string must not exist in manifest"
+    assert "recorded_in_git" not in json.dumps(manifest), "Placeholder provenance text must not appear in manifest"
+    gs = prov["generator_source"]
+    assert re.fullmatch(r"[0-9a-f]{64}", gs["script_sha256"]), "generator_source.script_sha256 must be a valid SHA-256"
+    assert re.fullmatch(r"[0-9a-f]{64}", gs["theme_sha256"]), "generator_source.theme_sha256 must be a valid SHA-256"
+    assert re.fullmatch(r"[0-9a-f]{64}", gs["experiment_config_sha256"]), "experiment_config_sha256 must be a valid SHA-256"
+    assert isinstance(prov["evaluation_result_sources"], list) and len(prov["evaluation_result_sources"]) >= 3
+    for src in prov["evaluation_result_sources"]:
+        assert re.fullmatch(r"[0-9a-f]{64}", src["sha256"]), f"Invalid SHA-256 for {src.get('path')}"
     assert manifest["n_static_figures"] == 6
     assert manifest["n_videos"] == 1
 

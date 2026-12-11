@@ -95,10 +95,14 @@ def evaluate_association_period(
     top5_correct = 0
 
     # Probabilistic confidence metrics over all events where dormant candidates existed
+    # (scored over the complete retained-edge marginal distribution; independent-row pruning diagnostic tracked separately)
     nll_vals: list[float] = []
     brier_vals: list[float] = []
     conf_pairs: list[tuple[float, float]] = []  # (predicted_conf, is_correct) for ECE
     n_true_ranked_gt5 = 0
+    n_gt_predecessor_in_dormant = 0
+    n_gt_predecessor_edge_pruned = 0
+    n_gt_predecessor_completely_pruned = 0
     pruned_masses: list[float] = []
     max_prob_sum_err = 0.0
 
@@ -154,6 +158,20 @@ def evaluate_association_period(
                 top5_correct += 1
             if rank_true is not None and rank_true > 5:
                 n_true_ranked_gt5 += 1
+
+            # Evaluation-only audit: check whether a dormant predecessor of the true entity was pruned
+            pruned_trks = getattr(dec, "pruned_candidate_last_tracklets", []) or []
+            gt_in_retained = rank_true is not None
+            gt_in_pruned = any(
+                truth.tracklet_to_entity.get(pt) == tmeta.true_entity_id
+                for pt in pruned_trks
+            )
+            if gt_in_retained or gt_in_pruned:
+                n_gt_predecessor_in_dormant += 1
+            if gt_in_pruned:
+                n_gt_predecessor_edge_pruned += 1
+                if not gt_in_retained:
+                    n_gt_predecessor_completely_pruned += 1
 
             # Coverage-vs-accuracy data: best dormant candidate prob & whether best candidate is true entity
             best_is_true = (
@@ -433,9 +451,19 @@ def evaluate_association_period(
             "cluster_purity": round(cluster_purity, 4),
         },
         "confidence": {
+            "marginal_distribution_scope": "complete_retained_edges",
+            "pruning_mass_diagnostic_kind": "independent_row_softmax_diagnostic_not_exact_joint_posterior",
             "n_scored": len(nll_vals),
             "n_true_ranked_gt5": n_true_ranked_gt5,
+            "n_gt_predecessor_in_dormant": n_gt_predecessor_in_dormant,
+            "n_gt_predecessor_edge_pruned": n_gt_predecessor_edge_pruned,
+            "n_gt_predecessor_completely_pruned": n_gt_predecessor_completely_pruned,
+            "frac_gt_predecessor_completely_pruned": round(
+                n_gt_predecessor_completely_pruned / max(n_reentries, 1), 6
+            ),
             "max_prob_sum_err": round(float(max_prob_sum_err), 8),
+            "mean_independent_row_pruned_mass_diag": round(float(np.mean(pruned_masses)), 8) if pruned_masses else 0.0,
+            "max_independent_row_pruned_mass_diag": round(float(np.max(pruned_masses)), 8) if pruned_masses else 0.0,
             "mean_pruned_mass": round(float(np.mean(pruned_masses)), 8) if pruned_masses else 0.0,
             "max_pruned_mass": round(float(np.max(pruned_masses)), 8) if pruned_masses else 0.0,
             "assoc_nll_nats": round(float(np.mean(nll_vals)), 4) if nll_vals else None,

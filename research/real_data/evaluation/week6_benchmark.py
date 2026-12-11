@@ -184,9 +184,18 @@ def _eval_method_on_match(
             "accepted_accuracy": round(tot_acc_ok / tot_acc_n, 4) if tot_acc_n > 0 else None,
         })
 
+    n_gt_in_dorm = sum(int(p["confidence"].get("n_gt_predecessor_in_dormant", 0)) for p in per_period_metrics)
+    n_gt_edge_pr = sum(int(p["confidence"].get("n_gt_predecessor_edge_pruned", 0)) for p in per_period_metrics)
+    n_gt_comp_pr = sum(int(p["confidence"].get("n_gt_predecessor_completely_pruned", 0)) for p in per_period_metrics)
     confidence = {
+        "marginal_distribution_scope": "complete_retained_edges",
+        "pruning_mass_diagnostic_kind": "independent_row_softmax_diagnostic_not_exact_joint_posterior",
         "n_scored": sum(p["confidence"]["n_scored"] for p in per_period_metrics),
         "n_true_ranked_gt5": sum(int(p["confidence"].get("n_true_ranked_gt5", 0)) for p in per_period_metrics),
+        "n_gt_predecessor_in_dormant": n_gt_in_dorm,
+        "n_gt_predecessor_edge_pruned": n_gt_edge_pr,
+        "n_gt_predecessor_completely_pruned": n_gt_comp_pr,
+        "frac_gt_predecessor_completely_pruned": round(n_gt_comp_pr / re_n, 6),
         "max_prob_sum_err": max(float(p["confidence"].get("max_prob_sum_err", 0.0)) for p in per_period_metrics),
         "assoc_nll_nats": _wavg("confidence", "assoc_nll_nats", lambda p: p["confidence"]["n_scored"]),
         "brier_score": _wavg("confidence", "brier_score", lambda p: p["confidence"]["n_scored"]),

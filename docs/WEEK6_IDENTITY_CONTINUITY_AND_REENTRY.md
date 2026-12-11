@@ -225,7 +225,10 @@ Data-driven pitch animation (`reports/visualizations/week6/videos/`, local Git-i
 # 4. Run Week 6.1 scientific closure audit (temporal alignment, full-dist NLL/Brier, BP telemetry, score ablations, Level B 3-fold CV)
 .\.venv312\Scripts\python.exe research/real_data/evaluation/week6_1_closure_audit.py
 
-# 5. Generate Week 6 visual showcase (6 PNG/SVG + 1 MP4/GIF + offline HTML + manifest + ZIP)
+# 5. Run Week 6.1.1 R5 candidate-graph & assignment consistency audit (DFL + Metrica + Level B + J03WMX pruning ablation)
+.\.venv312\Scripts\python.exe research/real_data/evaluation/week6_1_1_consistency_audit.py
+
+# 6. Generate Week 6 visual showcase (6 PNG/SVG + 1 MP4/GIF + offline HTML + reproducible provenance manifest + ZIP)
 .\.venv312\Scripts\python.exe research/real_data/visualisation/build_week6_showcase.py
 ```
 
@@ -268,7 +271,7 @@ Original Week 6's Sinkhorn fallback applied a final row normalization after colu
 
 #### Real 10-Match Bipartite Telemetry (`R5_w6_1_aligned_full_dist`)
 
-| Split | Total Rows (`K=1` Exact / `K=2..6` Exact / `K>6` BP) | Rows w/ `> 5` Viable Cands | Mean / Max Pruned Mass | Max Row-Sum Err | Max Col-Cap Violation |
+| Split | Total Rows (`K=1` Exact / `K=2..6` Exact / `K>6` BP) | Rows w/ `> 5` Viable Cands | Mean / Max Indep.-Row Pruned Mass Diag. | Max Row-Sum Err | Max Col-Cap Violation |
 |---|---:|---:|---:|---:|---:|
 | **DFL (`7` matches)** | `71,872` (`48,161` / `10,571` / **`16`** = `0.027%`) | `53,564` (`74.5%`) | `0.00248` / `0.443` | **`5.7 × 10⁻¹³`** | **`0.0`** |
 | **Metrica (`3` matches)** | `31,855` (`21,673` / `4,588` / **`5`** = `0.019%`) | `19,950` (`62.6%`) | `0.00119` / `0.381` | **`5.2 × 10⁻¹³`** | **`0.0`** |
@@ -326,3 +329,48 @@ Splitting the 15 re-entry-rich SoccerNet GSR clips (selected by re-entry count, 
 4. **Are the association probabilities genuinely calibrated or only heuristic score-normalized quantities?** **Empirically well-calibrated heuristic log-linear posteriors, NOT a strictly factorized generative joint likelihood.** Level A held-out `ECE` is `0.019–0.021` (strong empirical calibration), while Audit 4 shows mild motion overlap between Gaussian density and speed gating and reliance on the heuristic age-decay term.
 5. **Does Level B establish appearance-based re-entry evidence under annotated-box conditions, without overclaiming live perception?** **Yes.** Grouped 3-fold sequence CV on 15 real 1080p SoccerNet GSR clips demonstrates real causal visual gains under annotated `bbox_image`/`bbox_pitch` (both calibrated `-0.133 nats` / `+5.1 pp` F1 at `3.0%` false rate and high-recall `69.2%` F1 at `19.7%` false rate), while explicitly noting non-random clip selection and zero live detection/homography.
 6. **Is GoalX ready to move toward Level C perception development?** **Yes — Week 6 is scientifically closed.** The full-pitch probabilistic state, negative-evidence filtering, and identity-continuity layers are now mathematically aligned, non-leaky, properly scored, and validated across DFL, Metrica, and SoccerNet GSR. The decisive remaining bottleneck is **Level C raw broadcast perception**: live player detection, image-derived pitch homography with calibrated uncertainty and shot-cut gating, and visual team clustering / Re-ID from raw broadcast pixels.
+
+---
+
+### 6.7 Week 6.1.1 — R5 Candidate-Graph & Assignment Consistency Closure
+
+This narrowly scoped final closure pass (`research/real_data/evaluation/week6_1_1_consistency_audit.py`, authoritative output `data/external/normalized/week6_outputs/week6_1_1_consistency_audit.json`) resolves a subtle candidate-graph mismatch in `R5` and cleans up showcase provenance metadata without touching any locked Week 0–6 historical JSONs.
+
+#### Root Cause & Resolution
+1. **Candidate-graph mismatch:** `_compute_jpda_bipartite_marginals()` pruned multi-tracklet ($K \ge 2$) edges to `active_mask` (`ll >= row_max - 14.0`, capped at `max_edges_per_row = 10`), setting `marg_match[~active_mask] = 0.0`, while `run_online_association_period()` still passed the **unpruned** `ll_mat` to `linear_sum_assignment()` and only filtered `marg_match >= tau_accept` *after* matching. Additionally, isolated `len(comp_k) == 1` rows within $K \ge 2$ events previously re-expanded to all $M$ columns rather than staying strictly on `active_edges[k]`.
+2. **Two concrete failure modes:** (a) legacy unpruned Hungarian could select an edge pruned out of `active_mask` (guaranteed zero marginal, rejected); (b) legacy post-Hungarian thresholding could select and subsequently reject a low-marginal edge (`0 < marg_match < tau_accept`) whose dormant column blocked another tracklet with `marg_match >= tau_accept`.
+3. **Unified fix (`_solve_r5_global_assignment` in `identity/association.py`):**
+   - `_compute_jpda_bipartite_marginals()` now returns `active_mask` explicitly and evaluates isolated `len(comp_k) == 1` rows strictly over `active_edges[k]` (all $M$ edges when $K = 1$, zero cross-component column bleed when $K \ge 2$).
+   - Global 1-to-1 Hungarian operates exclusively on the acceptable retained-edge graph `accept_mask = active_mask & (marg_match >= tau_accept) & (marg_match >= marg_unk[:, None])`, maximizing $\sum_{(k,j) \in M} (\text{marg}_{k,j} - \tau_{\text{accept}})$ against `0` for `I_unknown` abstention. By construction: every accepted edge lies in `active_mask`, satisfies `marg_match >= tau_accept` and `I_unknown` dominance, preserves global 1-to-1 matching, and cannot be blocked by pruned or sub-threshold edges (`0` pruned-edge or threshold violations across all evaluated datasets).
+
+#### Confidence Accounting Clarifications
+- **Complete retained-edge marginal distribution:** `all_candidate_probs` + `unknown_prob` represents the complete marginal distribution over all **retained** edges in `active_mask` (`max_prob_sum_err <= 5.7 × 10⁻¹³`, `max_col_cap_violation = 0.0`).
+- **Candidate-edge pruning approximation:** Active only for $K \ge 2$ (`prune_delta_nats = 14.0`, `max_edges_per_row = 10`); $K = 1$ retains all $M$ dormant edges with zero pruning.
+- **Williams-Lau BP approximation:** Used exclusively for connected components $K_c > 6$ (`16` DFL, `5` Metrica, `0` Level B components).
+- **Independent-row softmax pruning-mass diagnostic:** `pruned_mass` (`independent_row_pruned_mass_per_row`) measures independent-row softmax tail mass dropped outside `active_edges[k]`; it is explicitly labeled as an **independent-row diagnostic**, NOT exact joint posterior pruned mass.
+
+#### Observed Frequency of Affected Cases & Before/After Metrics (DFL, Metrica, Level B)
+
+| Dataset & Config | Re-Entries (Birth Rows) | Legacy Pruned-Edge Selections | Legacy Rejected `< τ` (Zero / Pos) | Sub-Threshold Blocking (Events / Rows / Reassigned) | Eval-Only GT Predecessor Completely Pruned | Before (`Legacy`) → After (`Consistent`) F1 / Prec / Rec / NLL / Brier / ECE / DS MDE |
+|---|---:|---:|---:|---:|---:|---|
+| **DFL LOMO (`7`m, `ulp=-3.5, τ=0.40`)** | `71,768` (`71,872`) | **`1`** (`0.0014%`) | `4,692` (`1` / `4,691`) | `42` / `30` / `13` (`0.073%` events) | `211` (`0.294%`) | `91.44%→91.42%` / `94.73%→94.66%` / `88.37%→88.40%` / `0.5487→0.5489` / `0.1373→0.1371` / `0.0207→0.0202` / `4.066→4.065 m` |
+| **Metrica ZS (`3`m, `ulp=-3.5, τ=0.40`)** | `31,808` (`31,855`) | **`0`** (`0.0%`) | `1,253` (`0` / `1,253`) | `25` / `16` / `9` (`0.097%` events) | `38` (`0.120%`) | `93.46%→93.42%` / `95.46%→95.41%` / `91.55%→91.51%` / `0.4455→0.4469` / `0.1085→0.1086` / `0.0193→0.0189` / `3.566→3.569 m` |
+| **Level B `58` clips (Geom, `τ=0.65`)** | `774` (`1,010`) | **`0`** (`0.0%`) | `434` (`0` / `434`) | `0` / `0` / `0` | `6` (`0.775%`) | **Identical:** `52.24%` / `79.58%` / `42.27%` / `1.6213` / `0.4805` / `0.1297` |
+| **Level B `15` clips (Visual App, `τ=0.65`)** | `343` (`416`) | **`0`** (`0.0%`) | `163` (`0` / `163`) | `0` / `0` / `0` | `4` (`1.166%`) | **Identical:** `57.81%` / `85.48%` / `46.69%` / `1.4913` / `0.4460` / `0.1152` |
+
+#### Pruning Computational & Statistical Trade-Off (`DFL-MAT-J03WMX`, `10,499` Re-Entries)
+
+| Pruning Regime (`R5_consistent`) | Wall Time | F1 ↑ | Precision ↑ | NLL ↓ | Brier ↓ | GT Completely Pruned | `K=2..exact_max_k` Exact / `BP` Comps |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| **`default_pruned_d14_m10` (`exact_max_k=6`)** | **`25.92 s`** | **`92.77%`** | `94.93%` | `0.4911` | **`0.1183`** | `15` (`0.14%`) | `1,458` / **`3`** |
+| `relaxed_d25_m15_ex4` (`exact_max_k=4`) | `31.36 s` (`+21%`) | `92.76%` | `94.93%` | `0.4799` | `0.1185` | `1` (`0.01%`) | `1,536` / `12` |
+| `unpruned_d1e6_m999_bp_ge4` (`exact_max_k=3`) | `34.73 s` (`+34%`) | `92.76%` | `94.93%` | `0.4815` | `0.1187` | `0` (`0.00%`) | `1,542` / `47` |
+
+- Disabling pruning completely requires lowering `exact_max_k` from `6` to `3` to prevent $O(M^6)$ exact-DFS blowup (`15.7×` more BP approximations: `47` vs `3`), adds `+34%` runtime, yields zero F1 or Brier improvement (`92.76%` vs `92.77%`, `0.1187` vs `0.1183`), and recovers only `-0.0096 nats` from `15` (`0.14%`) extreme-tail GT predecessors. Retaining `(Δ = 14, max_edges = 10)` with a consistent candidate graph is therefore quantitatively justified.
+
+#### Showcase Provenance Cleanup
+- Replaced inaccurate `generator_revision` and placeholder `final_committed_asset_revision` in `reports/visualizations/week6/manifest.json` (and `build_week6_showcase.py`) with explicitly separated, reproducible identifiers:
+  - `week6_benchmark_baseline_commit` (`cf5fed0a...`), `locked_week6_experiment_commit` (`414571e0...`), `week6_1_closure_audit_commit` (`bf10d9fe...`);
+  - `generator_source`: exact SHA-256 + Git blob hashes (`git hash-object`) of `build_week6_showcase.py`, `pitch_theme.py`, and `week6_identity.json` (plus `base_head_at_generation` and `working_tree_dirty_at_generation`, never a misleading self-referential commit SHA);
+  - `evaluation_result_sources`: per-file SHA-256 digests, `experiment_id`, producer script SHA-256, and producing commit/blob for all four Week 6 / 6.1 / 6.1.1 JSON outputs.
+- Validated by 4 new deterministic regression tests in `test_week6_identity.py` (`15/15` passing) and updated provenance assertions in `test_showcase_visualizations.py`.

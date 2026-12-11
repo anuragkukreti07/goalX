@@ -17,6 +17,7 @@ from identity.association import (
     AssociationConfig,
     DEFAULT_ASSOCIATION_CONFIGS,
     _compute_jpda_bipartite_marginals,
+    _solve_r5_global_assignment,
     _williams_lau_bp_marginals,
     run_online_association_period,
 )
@@ -701,3 +702,172 @@ def test_controlled_metamorphic_permutation_invariance_many_entities():
         assert d1_map[sig].decision == d2_map[sig].decision
         assert d1_map[sig].assigned_prob == pytest.approx(d2_map[sig].assigned_prob, abs=1e-10)
         assert d1_map[sig].unknown_prob == pytest.approx(d2_map[sig].unknown_prob, abs=1e-10)
+
+
+def test_r5_consistent_candidate_graph_forbids_pruned_edge_selection():
+    """Week 6.1.1: Consistent R5 never selects an edge removed by candidate pruning; legacy diagnostic detects it."""
+    # K=3 tracklets, M=5 dormant identities, max_edges_per_row=2:
+    # - r0 retains columns {0, 1}; column 2 (ll=8.0) is pruned out of active_mask[0].
+    # - r1 strongly claims column 0 (ll=15.0); r2 strongly claims column 1 (ll=15.0).
+    # Legacy unpruned Hungarian selects r0->2 (pruned, marg=0), r1->0, r2->1.
+    # Consistent R5 operates strictly on active_mask & (marg >= tau) and never selects pruned edge (0, 2).
+    ll_mat = np.array(
+        [
+            [10.0, 9.9, 8.0, -20.0, -20.0],
+            [15.0, -20.0, -20.0, -20.0, -20.0],
+            [-20.0, 15.0, -20.0, -20.0, -20.0],
+        ],
+        dtype=np.float64,
+    )
+    unk_ll = np.array([0.0, 0.0, 0.0], dtype=np.float64)
+    marg_m, marg_u, diag = _compute_jpda_bipartite_marginals(
+        ll_mat, unk_ll, prune_delta_nats=14.0, max_edges_per_row=2, exact_max_k=6, return_diagnostics=True
+    )
+    active_mask = diag["active_mask"]
+    assert not bool(active_mask[0, 2])
+    assert marg_m[0, 2] == 0.0
+    assert diag["max_row_sum_err"] < 1e-10
+    assert diag["max_col_cap_violation"] < 1e-10
+
+    chosen_cons, adiag = _solve_r5_global_assignment(
+        ll_mat, unk_ll, marg_m, marg_u, active_mask, tau_accept=0.65, legacy_unpruned_hungarian=False
+    )
+    assert adiag["n_legacy_hungarian_selected_pruned_edge"] == 1
+    assert adiag["n_legacy_hungarian_rejected_zero_marginal"] == 1
+    assert adiag["n_consistent_pruned_violations"] == 0
+    assert adiag["n_consistent_threshold_violations"] == 0
+    assert chosen_cons == [None, 0, 1]
+    for r_i, c_i in enumerate(chosen_cons):
+        if c_i is not None:
+            assert bool(active_mask[r_i, c_i])
+            assert marg_m[r_i, c_i] >= 0.65
+
+
+def test_r5_below_threshold_edge_cannot_block_confident_alternative():
+    """Week 6.1.1: A sub-threshold Hungarian edge must not block another tracklet's confident (>=tau) match."""
+    # Exact 2x9 bipartite instance where:
+    # - Single-matching MAP is (r0->j0, r1->unk) with weight 5.0 + (-1.0) = 4.0 > 3.1 + 0.85 = 3.95.
+    # - Exact JPDA marginals give marg[r0, j0] ~= 0.101 < 0.65, while marg[r1, j0] ~= 0.776 >= 0.65!
+    # - Legacy post-thresholded Hungarian picks r0->j0, drops it (< 0.65), and leaves BOTH [None, None],
+    #   blocking confident r1->j0!
+    # - Consistent acceptable-edge R5 excludes sub-threshold edges first and cleanly accepts [None, 0].
+    ll_mat = np.full((2, 9), -20.0, dtype=np.float64)
+    ll_mat[0, 0] = 5.0
+    ll_mat[0, 1:] = 3.1
+    ll_mat[1, 0] = 0.85
+    unk_ll = np.array([0.0, -1.0], dtype=np.float64)
+
+    marg_m, marg_u, diag = _compute_jpda_bipartite_marginals(
+        ll_mat, unk_ll, prune_delta_nats=14.0, max_edges_per_row=10, exact_max_k=6, return_diagnostics=True
+    )
+    active_mask = diag["active_mask"]
+    assert marg_m[0, 0] < 0.20
+    assert marg_m[1, 0] > 0.75
+
+    chosen_legacy, diag_leg = _solve_r5_global_assignment(
+        ll_mat, unk_ll, marg_m, marg_u, active_mask, tau_accept=0.65, legacy_unpruned_hungarian=True
+    )
+    chosen_cons, diag_cons = _solve_r5_global_assignment(
+        ll_mat, unk_ll, marg_m, marg_u, active_mask, tau_accept=0.65, legacy_unpruned_hungarian=False
+    )
+    assert chosen_legacy == [None, None], "Legacy post-thresholding should exhibit sub-threshold blocking"
+    assert chosen_cons == [None, 0], "Consistent R5 must unblock confident r1->j0"
+    assert diag_cons["n_subthreshold_blocking_events"] == 1
+    assert diag_cons["n_subthreshold_blocking_rows"] == 1
+    assert diag_cons["n_consistent_pruned_violations"] == 0
+    assert diag_cons["n_consistent_threshold_violations"] == 0
+    assert diag_leg["n_legacy_hungarian_rejected_pos_below_tau"] == 1
+
+
+def test_r5_accepted_edges_satisfy_graph_threshold_and_marginal_constraints():
+    """Week 6.1.1: Across exact, pruned, isolated, and BP regimes, row/col/graph/threshold invariants always hold."""
+    rng = np.random.default_rng(6110)
+    for k_n, m_n, max_e in ((1, 8, 3), (2, 6, 3), (4, 5, 3), (8, 7, 4), (9, 12, 5)):
+        ll_mat = rng.normal(-4.0, 3.0, size=(k_n, m_n))
+        unk_ll = rng.normal(-5.5, 1.0, size=(k_n,))
+        marg_m, marg_u, diag = _compute_jpda_bipartite_marginals(
+            ll_mat, unk_ll, prune_delta_nats=14.0, max_edges_per_row=max_e, exact_max_k=6, bp_iters=80, return_diagnostics=True
+        )
+        active_mask = diag["active_mask"]
+
+        # 1. Exact row normalization & dormant column capacity <= 1 (zero cross-component bleed!)
+        assert diag["max_row_sum_err"] < 1e-9
+        assert diag["max_col_cap_violation"] < 1e-9
+        # 2. Zero marginal mass outside retained candidate graph
+        assert np.all(marg_m[~active_mask] == 0.0)
+
+        for tau in (0.35, 0.50, 0.65, 0.85):
+            chosen, adiag = _solve_r5_global_assignment(
+                ll_mat, unk_ll, marg_m, marg_u, active_mask, tau_accept=tau, legacy_unpruned_hungarian=False
+            )
+            assert adiag["n_consistent_pruned_violations"] == 0
+            assert adiag["n_consistent_threshold_violations"] == 0
+            # Global 1-to-1 matching check
+            assigned_cols = [c for c in chosen if c is not None]
+            assert len(assigned_cols) == len(set(assigned_cols))
+            for r_i, c_i in enumerate(chosen):
+                if c_i is not None:
+                    assert bool(active_mask[r_i, c_i])
+                    assert marg_m[r_i, c_i] >= tau
+                    assert marg_m[r_i, c_i] >= marg_u[r_i]
+            # For tau > 0.5, row & col sums <= 1 imply every acceptable edge is disjoint and must be accepted!
+            if tau > 0.5:
+                expected_accept = np.argwhere(active_mask & (marg_m >= tau) & (marg_m >= marg_u[:, None]))
+                assert len(assigned_cols) == len(expected_accept)
+                for r_i, c_i in expected_accept:
+                    assert chosen[int(r_i)] == int(c_i)
+
+
+def test_gt_predecessor_pruning_accounting_is_eval_only():
+    """Week 6.1.1: Evaluation-only metrics accurately count when a true entity's dormant edge is pruned."""
+    from identity.fragmentation import FragmentationGroundTruth, TrackletBirthTruth
+
+    # 4 dormant players at x = 20, 22, 24, 90 (E_3 is far at x=90 so its edge to x=21 gets pruned under delta=14)
+    # 2 simultaneous re-entries at x=21.0 and x=23.0 -> triggers K>=2 pruning!
+    # True entity of TRK_RE_FAR is E_3 (so its dormant predecessor TRK_D3 is pruned out of active_mask!).
+    xs = [20.0, 22.0, 24.0, 90.0]
+    frames = []
+    for t in range(4):
+        frames.append(
+            AnonymousFrameObservation(
+                frame_index=t, frame_id=t, timestamp_s=t * 0.2,
+                tracklet_ids=tuple(f"TRK_D{i}" for i in range(4)),
+                positions_xy=np.column_stack([xs, np.full(4, 34.0)]),
+                noisy_team_ids=("T0",) * 4, appearance_vecs=None, est_camera=None,
+            )
+        )
+    for t in range(4, 8):
+        frames.append(AnonymousFrameObservation(t, t, t * 0.2, (), np.zeros((0, 2)), (), None, None))
+    frames.append(
+        AnonymousFrameObservation(
+            frame_index=8, frame_id=8, timestamp_s=1.6,
+            tracklet_ids=("TRK_RE_NEAR", "TRK_RE_FAR"),
+            positions_xy=np.array([[20.2, 34.0], [22.2, 34.0]]),
+            noisy_team_ids=("T0", "T0"), appearance_vecs=None, est_camera=None,
+        )
+    )
+    stream = FragmentedPeriodStream("level_a_synthetic_fragmentation", "syn", "SYN-PRUNE", 1, 105.0, 68.0, 5.0, ("T0", "T1"), "clean_team", frames)
+    cfg = AssociationConfig(
+        method_id="R5", mode="R5", spatial_prior="b2", use_team_cue=True,
+        jpda_prune_delta_nats=14.0, jpda_max_edges_per_row=2, tau_accept=0.65,
+    )
+    out = run_online_association_period(stream, cfg)
+    dec_far = [d for d in out.decisions if d.tracklet_id == "TRK_RE_FAR"][0]
+    assert "TRK_D3" in dec_far.pruned_candidate_last_tracklets
+
+    t2e, truths = {}, {}
+    for i in range(4):
+        tid = f"TRK_D{i}"
+        t2e[tid] = f"E_{i}"
+        truths[tid] = TrackletBirthTruth(tid, 0, 0, 0.0, 3, 0.6, 4, f"E_{i}", "T0", "player", True, None, None, "initial_birth", "initial_birth", None, (xs[i], 34.0), None, 0, 0, 2.0, False)
+    t2e["TRK_RE_NEAR"] = "E_0"
+    truths["TRK_RE_NEAR"] = TrackletBirthTruth("TRK_RE_NEAR", 8, 8, 1.6, 8, 1.6, 1, "E_0", "T0", "player", False, "TRK_D0", 1.0, "(0.5,2]s", "camera_excluded_offscreen", 0.2, (20.2, 34.0), (20.0, 34.0), 2, 2, 2.0, False)
+    t2e["TRK_RE_FAR"] = "E_3"
+    truths["TRK_RE_FAR"] = TrackletBirthTruth("TRK_RE_FAR", 8, 8, 1.6, 8, 1.6, 1, "E_3", "T0", "player", False, "TRK_D3", 1.0, "(0.5,2]s", "camera_excluded_offscreen", 67.8, (22.2, 34.0), (90.0, 34.0), 2, 2, 2.0, False)
+    truth = FragmentationGroundTruth("syn", "SYN-PRUNE", 1, t2e, truths, list(truths.keys()))
+
+    res = evaluate_association_period(out, truth)
+    assert res["confidence"]["n_gt_predecessor_in_dormant"] == 2
+    assert res["confidence"]["n_gt_predecessor_completely_pruned"] == 1
+    assert res["confidence"]["marginal_distribution_scope"] == "complete_retained_edges"
+    assert "independent_row" in res["confidence"]["pruning_mass_diagnostic_kind"]

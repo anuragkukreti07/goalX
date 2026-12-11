@@ -16,6 +16,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from datetime import datetime, timezone
+import hashlib
 import json
 from pathlib import Path
 import shutil
@@ -66,6 +67,47 @@ def _git_head_sha(repo_root: Path) -> str:
         ).strip()
     except Exception:
         return "unknown"
+
+
+def _file_sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _git_blob_hash(repo_root: Path, path: Path) -> str | None:
+    try:
+        return subprocess.check_output(
+            ["git", "hash-object", str(path)], cwd=repo_root, text=True, stderr=subprocess.DEVNULL
+        ).strip()
+    except Exception:
+        return None
+
+
+def _git_commit_file_digests(repo_root: Path, commit: str, rel_path: str) -> tuple[str | None, str | None]:
+    """Return (sha256, git_blob) of `rel_path` at exact historical `commit` (never mixes current working-tree edits)."""
+    try:
+        blob_id = subprocess.check_output(
+            ["git", "rev-parse", f"{commit}:{rel_path}"], cwd=repo_root, text=True, stderr=subprocess.DEVNULL
+        ).strip()
+        raw = subprocess.check_output(
+            ["git", "show", f"{commit}:{rel_path}"], cwd=repo_root, stderr=subprocess.DEVNULL
+        )
+        return hashlib.sha256(raw).hexdigest(), blob_id
+    except Exception:
+        return None, None
+
+
+def _git_is_dirty(repo_root: Path) -> bool | None:
+    try:
+        out = subprocess.check_output(
+            ["git", "status", "--porcelain"], cwd=repo_root, text=True, stderr=subprocess.DEVNULL
+        )
+        return bool(out.strip())
+    except Exception:
+        return None
 
 
 def _fig01_method_ladder_and_downstream(w6a: dict, img_dir: Path) -> dict[str, Any]:
@@ -955,9 +997,17 @@ def main() -> None:
 
     figs = [f1, f2, f3, f4, f5, f6]
     vids = [v1]
-    commit_sha = _git_head_sha(repo_root)
+    base_head_sha = _git_head_sha(repo_root)
     generated_at = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     gen_cmd = r".\.venv312\Scripts\python.exe research/real_data/visualisation/build_week6_showcase.py"
+
+    gen_script_path = Path(__file__).resolve()
+    theme_script_path = gen_script_path.parent / "pitch_theme.py"
+    cfg_file_path = repo_root / "research/real_data/configs/week6_identity.json"
+    gen_sha256 = _file_sha256(gen_script_path)
+    theme_sha256 = _file_sha256(theme_script_path)
+    cfg_sha256 = _file_sha256(cfg_file_path)
+    source_id_badge = f"locked-w6:414571e | gen-sha256:{gen_sha256[:12]}"
 
     # Build offline HTML gallery
     d_r1 = w6a["dfl_lomo_summary"]["R1_nearest_position"]
@@ -1046,20 +1096,20 @@ def main() -> None:
     html_text = render_offline_gallery_html(
         title="GoalX Week 6 — Identity Continuity & Probabilistic Re-Entry Association",
         subtitle="Maintaining probabilistic full-pitch player identities across camera exits and re-entries without persistent ground-truth IDs — combining Level A (10 full-pitch matches) and Level B (58 real SoccerNet GSR broadcast sequences).",
-        commit_sha=commit_sha,
+        commit_sha=source_id_badge,
         generated_at=generated_at,
         summary_cards=summary_cards,
-        overview_heading="Week 6 & 6.1 Research Summary & Evidence Boundaries",
+        overview_heading="Week 6, 6.1 & 6.1.1 Research Summary & Evidence Boundaries",
         overview_bullets=[
             "<strong>Zero Persistent Provider IDs:</strong> Tracklets are broken at every camera exit and detection interruption, given shuffled anonymous IDs (<code>TRK_XXXXXX</code>), and never linked to ground-truth entity lookups during inference.",
-            "<strong>Heuristic Log-Linear Probabilistic Association (R5):</strong> Combines temporally aligned <code>t_prev → t</code> <code>B5+NegEv</code> dormant predictive Gaussians, soft noisy team beliefs, explicit <code>I_unknown</code> background score, Hungarian 1-to-1 MAP matching, and exact/Williams-Lau BP bipartite marginals (row sum = 1, dormant column sum ≤ 1) with principled abstention.",
+            "<strong>Consistent Candidate-Graph Probabilistic Association (R5):</strong> Combines temporally aligned <code>t_prev → t</code> <code>B5+NegEv</code> dormant predictive Gaussians, soft noisy team beliefs, explicit <code>I_unknown</code> background score, exact/Williams-Lau BP bipartite marginals (row sum = 1, dormant column sum ≤ 1) over a shared retained candidate graph, and acceptable-edge global 1-to-1 Hungarian assignment with principled abstention.",
             "<strong>Downstream Full-Pitch Impact:</strong> Preserving online identity continuity recovers ~88–90% of the off-screen <code>B5+NegEv</code> MDE gap between fragmented <code>R0</code> tracking and oracle persistent-ID tracking across all 10 Level A matches.",
             "<strong>Level B Real Broadcast Trade-Offs (SoccerNet GSR, Annotated Boxes &amp; Pitch Coords):</strong> Across all 58 clips (774 real re-entries), geometry-only <code>R5</code> cuts false matches 4.7× vs <code>R1</code> (36.3% → 7.8%) at lower aggregate F1 (52.9% vs 58.9%) due to higher abstention. On 15 clips selected by re-entry count (not randomly sampled), causal RGB torso+shorts crops raise F1 (43.5% → 59.0%) while raising false matches (3.4% → 7.3%) as a precision/coverage trade-off. Level C live perception remains future work.",
         ],
         caveat_banner="Evidence-level boundary: Level A uses synthetic camera/dropout fragmentation over real DFL/Metrica tracking (no RGB video); Level B uses real 1080p SoccerNet GSR broadcast frames and real crops but uses SoccerNet ground-truth boxes/pitch projections (no off-screen GT). Neither claims Level C end-to-end live broadcast deployment.",
         sections=sections,
         report_links=[
-            {"path": "docs/WEEK6_IDENTITY_CONTINUITY_AND_REENTRY.md", "desc": "Complete Week 6 technical report (data audit, Levels A/B/C, R0–R5 results, ablations, downstream impact, honest answers)."},
+            {"path": "docs/WEEK6_IDENTITY_CONTINUITY_AND_REENTRY.md", "desc": "Complete Week 6 technical report (data audit, Levels A/B/C, R0–R5 results, ablations, Week 6.1 & 6.1.1 closure audits)."},
             {"path": "docs/WEEK5_CAMERA_AWARE_NEGATIVE_EVIDENCE.md", "desc": "Week 5 + 5.1 camera-aware negative-evidence foundation."},
             {"path": "docs/EXPERIMENT_OUTPUT_STANDARD.md", "desc": "Permanent GoalX weekly visual & provenance standard."},
         ],
@@ -1073,13 +1123,16 @@ def main() -> None:
             "# 3. Run Week 6.1 scientific closure audit (temporal alignment, full-dist NLL/Brier, BP constraints, Level B grouped CV)",
             r".\.venv312\Scripts\python.exe research/real_data/evaluation/week6_1_closure_audit.py",
             "",
-            "# 4. Regenerate Week 6 visual showcase (6 PNG/SVG + 1 MP4/GIF + HTML + manifest + ZIP)",
+            "# 4. Run Week 6.1.1 R5 candidate-graph & assignment consistency audit (DFL + Metrica + Level B + J03WMX pruning ablation)",
+            r".\.venv312\Scripts\python.exe research/real_data/evaluation/week6_1_1_consistency_audit.py",
+            "",
+            "# 5. Regenerate Week 6 visual showcase (6 PNG/SVG + 1 MP4/GIF + HTML + manifest + ZIP)",
             gen_cmd,
         ],
     )
     (out_root / "index.html").write_text(html_text, encoding="utf-8")
 
-    # Manifest
+    # Manifest with reproducible content-addressed provenance (no stale/self-referential commit SHAs or placeholders)
     manifest_assets = []
     for f in figs:
         for ext, key in (("png", "png"), ("svg", "svg")):
@@ -1089,11 +1142,12 @@ def main() -> None:
                 "id": f["id"],
                 "description": f["title"],
                 "source_files": f["source_files"],
+                "source_experiment_commit": "414571e0333df1a0ad9e7377860b0c3a1492ae48",
+                "generator_script_sha256": gen_sha256,
                 "dataset": f["split"],
                 "method": "R0-R5 (Week 6 Identity Association)",
                 "camera_policy": f["camera_policy"],
                 "evaluation_split": f["split"],
-                "commit_sha": commit_sha,
                 "shows_ground_truth": f["shows_ground_truth"],
                 "contains_synthetic_camera_or_dropout": f["contains_synthetic"],
                 "generation_command": gen_cmd,
@@ -1106,32 +1160,83 @@ def main() -> None:
                 "id": v["id"],
                 "description": v["title"],
                 "source_files": v["source_files"],
+                "source_experiment_commit": "414571e0333df1a0ad9e7377860b0c3a1492ae48",
+                "generator_script_sha256": gen_sha256,
                 "dataset": v["dataset"],
                 "method": v["method"],
                 "camera_policy": v["camera_policy"],
                 "evaluation_split": v["dataset"],
-                "commit_sha": commit_sha,
                 "shows_ground_truth": v["shows_ground_truth"],
                 "contains_synthetic_camera_or_dropout": v["contains_synthetic"],
                 "generation_command": gen_cmd,
             })
 
+    eval_sources_meta: list[dict[str, Any]] = []
+    eval_specs = (
+        (
+            "data/external/normalized/week6_outputs/week6_level_a_results.json",
+            "414571e0333df1a0ad9e7377860b0c3a1492ae48",
+            "research/real_data/evaluation/week6_benchmark.py",
+        ),
+        (
+            "data/external/normalized/week6_outputs/week6_level_b_soccernet_results.json",
+            "414571e0333df1a0ad9e7377860b0c3a1492ae48",
+            "research/real_data/evaluation/week6_level_b_soccernet.py",
+        ),
+        (
+            "data/external/normalized/week6_outputs/week6_1_closure_audit_results.json",
+            "bf10d9fec5b1b34fef3284eab69634f39485891b",
+            "research/real_data/evaluation/week6_1_closure_audit.py",
+        ),
+        (
+            "data/external/normalized/week6_outputs/week6_1_1_consistency_audit.json",
+            None,
+            "research/real_data/evaluation/week6_1_1_consistency_audit.py",
+        ),
+    )
+    for rel_p, prod_commit, prod_script in eval_specs:
+        full_p = repo_root / rel_p
+        if not full_p.exists():
+            continue
+        doc_meta = json.loads(full_p.read_text(encoding="utf-8"))
+        entry: dict[str, Any] = {
+            "path": rel_p,
+            "experiment_id": doc_meta.get("experiment_id", full_p.stem),
+            "sha256": _file_sha256(full_p),
+            "producer_script": prod_script,
+        }
+        if prod_commit is not None:
+            hist_sha, hist_blob = _git_commit_file_digests(repo_root, prod_commit, prod_script)
+            entry["source_commit"] = prod_commit
+            entry["producer_script_sha256_at_source_commit"] = hist_sha
+            entry["producer_script_git_blob_at_source_commit"] = hist_blob
+        else:
+            entry["producer_script_sha256"] = _file_sha256(repo_root / prod_script)
+            entry["producer_script_git_blob"] = _git_blob_hash(repo_root, repo_root / prod_script)
+        eval_sources_meta.append(entry)
+
     manifest = {
-        "showcase_id": "goalx_week6_identity_reentry_v1_1",
+        "showcase_id": "goalx_week6_identity_reentry_v1_2",
         "generated_at_utc": generated_at,
         "provenance": {
-            "benchmark_baseline_commit": "cf5fed0a43fa76f273fb061885507ecc762210a9",
-            "locked_week6_commit": "414571e0333df1a0ad9e7377860b0c3a1492ae48",
-            "generator_revision": commit_sha,
-            "experiment_config": "research/real_data/configs/week6_identity.json",
-            "evaluation_result_sources": [
-                "data/external/normalized/week6_outputs/week6_level_a_results.json",
-                "data/external/normalized/week6_outputs/week6_level_b_soccernet_results.json",
-                "data/external/normalized/week6_outputs/week6_1_closure_audit_results.json",
-            ],
-            "final_committed_asset_revision": "recorded_in_git_commit_history_upon_commit",
+            "week6_benchmark_baseline_commit": "cf5fed0a43fa76f273fb061885507ecc762210a9",
+            "locked_week6_experiment_commit": "414571e0333df1a0ad9e7377860b0c3a1492ae48",
+            "week6_1_closure_audit_commit": "bf10d9fec5b1b34fef3284eab69634f39485891b",
+            "generator_source": {
+                "script_path": "research/real_data/visualisation/build_week6_showcase.py",
+                "script_sha256": gen_sha256,
+                "script_git_blob": _git_blob_hash(repo_root, gen_script_path),
+                "theme_path": "research/real_data/visualisation/pitch_theme.py",
+                "theme_sha256": theme_sha256,
+                "theme_git_blob": _git_blob_hash(repo_root, theme_script_path),
+                "experiment_config_path": "research/real_data/configs/week6_identity.json",
+                "experiment_config_sha256": cfg_sha256,
+                "experiment_config_git_blob": _git_blob_hash(repo_root, cfg_file_path),
+                "base_head_at_generation": base_head_sha,
+                "working_tree_dirty_at_generation": _git_is_dirty(repo_root),
+            },
+            "evaluation_result_sources": eval_sources_meta,
         },
-        "commit_sha": commit_sha,
         "html_gallery": "index.html",
         "n_static_figures": len(figs),
         "n_videos": len(vids),

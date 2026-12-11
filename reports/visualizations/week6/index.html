@@ -136,8 +136,8 @@
     <p class="subtitle">Maintaining probabilistic full-pitch player identities across camera exits and re-entries without persistent ground-truth IDs — combining Level A (10 full-pitch matches) and Level B (58 real SoccerNet GSR broadcast sequences).</p>
     <div class="meta-row">
       <span>Branch: <code>feat/offscreen-research</code></span>
-      <span>Source Commit: <code>414571e0333df1a0ad9e7377860b0c3a1492ae48</code></span>
-      <span>Generated: <code>2026-12-11 07:30 UTC</code></span>
+      <span>Source Commit: <code>locked-w6:414571e | gen-sha256:20fac9290e96</code></span>
+      <span>Generated: <code>2026-12-11 09:18 UTC</code></span>
       <span>Offline Self-Contained Gallery (Zero CDN)</span>
     </div>
   </div>
@@ -177,9 +177,9 @@
         </div></div>
 
   <div class="overview-box">
-    <h2>Week 6 &amp; 6.1 Research Summary &amp; Evidence Boundaries</h2>
+    <h2>Week 6, 6.1 &amp; 6.1.1 Research Summary &amp; Evidence Boundaries</h2>
     <ul><li><strong>Zero Persistent Provider IDs:</strong> Tracklets are broken at every camera exit and detection interruption, given shuffled anonymous IDs (<code>TRK_XXXXXX</code>), and never linked to ground-truth entity lookups during inference.</li>
-<li><strong>Heuristic Log-Linear Probabilistic Association (R5):</strong> Combines temporally aligned <code>t_prev → t</code> <code>B5+NegEv</code> dormant predictive Gaussians, soft noisy team beliefs, explicit <code>I_unknown</code> background score, Hungarian 1-to-1 MAP matching, and exact/Williams-Lau BP bipartite marginals (row sum = 1, dormant column sum ≤ 1) with principled abstention.</li>
+<li><strong>Consistent Candidate-Graph Probabilistic Association (R5):</strong> Combines temporally aligned <code>t_prev → t</code> <code>B5+NegEv</code> dormant predictive Gaussians, soft noisy team beliefs, explicit <code>I_unknown</code> background score, exact/Williams-Lau BP bipartite marginals (row sum = 1, dormant column sum ≤ 1) over a shared retained candidate graph, and acceptable-edge global 1-to-1 Hungarian assignment with principled abstention.</li>
 <li><strong>Downstream Full-Pitch Impact:</strong> Preserving online identity continuity recovers ~88–90% of the off-screen <code>B5+NegEv</code> MDE gap between fragmented <code>R0</code> tracking and oracle persistent-ID tracking across all 10 Level A matches.</li>
 <li><strong>Level B Real Broadcast Trade-Offs (SoccerNet GSR, Annotated Boxes &amp; Pitch Coords):</strong> Across all 58 clips (774 real re-entries), geometry-only <code>R5</code> cuts false matches 4.7× vs <code>R1</code> (36.3% → 7.8%) at lower aggregate F1 (52.9% vs 58.9%) due to higher abstention. On 15 clips selected by re-entry count (not randomly sampled), causal RGB torso+shorts crops raise F1 (43.5% → 59.0%) while raising false matches (3.4% → 7.3%) as a precision/coverage trade-off. Level C live perception remains future work.</li></ul>
   </div>
@@ -342,7 +342,7 @@
     </div>
     <div class="overview-box">
       <h3>Authoritative Research Reports &amp; Outputs</h3>
-      <ul><li><code>docs/WEEK6_IDENTITY_CONTINUITY_AND_REENTRY.md</code> — Complete Week 6 technical report (data audit, Levels A/B/C, R0–R5 results, ablations, downstream impact, honest answers).</li>
+      <ul><li><code>docs/WEEK6_IDENTITY_CONTINUITY_AND_REENTRY.md</code> — Complete Week 6 technical report (data audit, Levels A/B/C, R0–R5 results, ablations, Week 6.1 &amp; 6.1.1 closure audits).</li>
 <li><code>docs/WEEK5_CAMERA_AWARE_NEGATIVE_EVIDENCE.md</code> — Week 5 + 5.1 camera-aware negative-evidence foundation.</li>
 <li><code>docs/EXPERIMENT_OUTPUT_STANDARD.md</code> — Permanent GoalX weekly visual &amp; provenance standard.</li></ul>
       <h3>Exact Showcase Regeneration Commands</h3>
@@ -355,7 +355,10 @@
 # 3. Run Week 6.1 scientific closure audit (temporal alignment, full-dist NLL/Brier, BP constraints, Level B grouped CV)
 .\.venv312\Scripts\python.exe research/real_data/evaluation/week6_1_closure_audit.py
 
-# 4. Regenerate Week 6 visual showcase (6 PNG/SVG + 1 MP4/GIF + HTML + manifest + ZIP)
+# 4. Run Week 6.1.1 R5 candidate-graph &amp; assignment consistency audit (DFL + Metrica + Level B + J03WMX pruning ablation)
+.\.venv312\Scripts\python.exe research/real_data/evaluation/week6_1_1_consistency_audit.py
+
+# 5. Regenerate Week 6 visual showcase (6 PNG/SVG + 1 MP4/GIF + HTML + manifest + ZIP)
 .\.venv312\Scripts\python.exe research/real_data/visualisation/build_week6_showcase.py</pre>
     </div>
   </section>

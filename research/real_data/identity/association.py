@@ -8,8 +8,8 @@ Baselines:
   and noisy probabilistic team compatibility (no explicit unknown-posterior abstention).
 - R4_probabilistic_unknown: Independent Bayesian posterior P(I_j | T_k, H_t) with explicit null
   hypothesis I_unknown and calibrated abstention threshold tau_accept.
-- R5_global_bipartite: Global 1-to-1 MAP Hungarian assignment + exact/Sinkhorn JPDA-style bipartite
-  marginal posterior over competing simultaneous re-entries, with explicit I_unknown abstention.
+- R5_global_bipartite: Global 1-to-1 assignment + exact/Williams-Lau BP bipartite marginal posterior
+  over a consistent retained candidate graph with explicit I_unknown abstention.
 - R5_global_bipartite_app (Level B ONLY): Adds causal real-image appearance log-likelihood when
   genuine broadcast image crops exist (strictly disabled on Level A).
 
@@ -20,7 +20,7 @@ future frames, exact camera polygons, or ground-truth visibility categories.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import math
 from typing import Any
 import numpy as np
@@ -66,6 +66,7 @@ class AssociationConfig:
     jpda_max_edges_per_row: int = 10            # Max edges/row in multi-tracklet components (K=1 uses ALL M edges!)
     jpda_exact_max_k: int = 6                   # Exact joint 1-to-1 enumeration up to Kc <= 6; Williams-Lau BP for Kc > 6
     jpda_bp_iters: int = 60                     # Williams-Lau (2014) bipartite partial-matching BP iterations
+    legacy_unpruned_hungarian: bool = False     # False = consistent acceptable-edge global 1-to-1 assignment over active_mask
     max_dormant_age_s: float = 90.0
     b5_cfg: B5Config = B5Config()
     negev_cfg: NegativeEvidenceConfig = NegativeEvidenceConfig(p_det=0.92, strength=1.0)
@@ -134,13 +135,14 @@ class AssociationDecisionRecord:
     assigned_prob: float                    # Posterior probability of matched dormant ID (or P(unk))
     unknown_prob: float                     # Posterior P(I_unknown | T_k, H_t)
     top_candidates: list[tuple[int, str, float]]  # Up to top-5 [(identity_id, last_tracklet_id, prob)] for compact logs
-    all_candidate_probs: list[tuple[int, str, float]]  # COMPLETE candidate marginal distribution (zero silent truncation!)
-    pruned_mass: float                      # Unnormalized softmax probability mass dropped by edge pruning (0.0 for K=1)
+    all_candidate_probs: list[tuple[int, str, float]]  # COMPLETE marginal distribution over all retained edges (no top-5 truncation)
+    pruned_mass: float                      # Independent-row softmax pruning-mass diagnostic (NOT exact joint posterior pruned mass; 0.0 for K=1)
     best_candidate_identity_id: int | None
     best_candidate_parent_tracklet_id: str | None
     best_candidate_prob: float
     best_candidate_dist_m: float | None
     best_candidate_maha: float | None
+    pruned_candidate_last_tracklets: list[str] = field(default_factory=list)  # Anonymous last tracklets of dormant IDs removed by edge pruning (eval-only GT audit)
 
 
 @dataclass
@@ -384,10 +386,16 @@ def _compute_jpda_bipartite_marginals(
     k_n, m_n = ll_matrix.shape
     marg_match = np.zeros((k_n, m_n), dtype=np.float64)
     marg_unk = np.zeros(k_n, dtype=np.float64)
+    active_mask = np.zeros((k_n, m_n), dtype=bool)
     pruned_mass_per_row = np.zeros(k_n, dtype=np.float64)
     diag: dict[str, Any] = {
         "n_rows": int(k_n),
         "n_rows_gt5_viable": 0,
+        "active_mask": active_mask,
+        "n_pruned_edges_total": 0,
+        # Explicitly qualified: independent-row softmax pruning-mass diagnostic (NOT exact joint posterior pruned mass)
+        "independent_row_pruned_mass_per_row": pruned_mass_per_row,
+        "independent_row_pruned_mass_total": 0.0,
         "pruned_mass_per_row": pruned_mass_per_row,
         "pruned_mass_total": 0.0,
         "component_sizes": [],
@@ -412,8 +420,10 @@ def _compute_jpda_bipartite_marginals(
         if len(viable) > 5:
             diag["n_rows_gt5_viable"] += 1
         if k_n == 1:
-            # Single tracklet: keep ALL M candidates (zero pruning mass loss!)
-            active_edges.append(list(range(m_n)))
+            # Single tracklet: keep ALL M candidates (zero candidate-edge pruning!)
+            kept = list(range(m_n))
+            active_edges.append(kept)
+            active_mask[k, :] = True
         else:
             if len(viable) > max_edges_per_row:
                 viable.sort(key=lambda j: -float(ll_matrix[k, j]))
@@ -421,8 +431,10 @@ def _compute_jpda_bipartite_marginals(
             else:
                 kept = viable
             active_edges.append(kept)
+            if kept:
+                active_mask[k, kept] = True
 
-            # Compute exact independent-row softmax mass outside `kept` for pruning transparency
+            # Independent-row softmax pruning-mass diagnostic (NOT exact joint posterior pruned mass)
             kept_set = set(kept)
             full_scores = np.concatenate(([float(unk_ll[k])], ll_matrix[k]))
             mx = float(np.max(full_scores))
@@ -431,9 +443,11 @@ def _compute_jpda_bipartite_marginals(
             dropped_ex = sum(float(ex[j + 1]) for j in range(m_n) if j not in kept_set)
             pruned_mass_per_row[k] = dropped_ex / max(z_full, 1e-12)
 
+    diag["n_pruned_edges_total"] = int(k_n * m_n - int(np.sum(active_mask)))
     diag["pruned_mass_total"] = float(np.sum(pruned_mass_per_row))
+    diag["independent_row_pruned_mass_total"] = diag["pruned_mass_total"]
 
-    # Connected components over tracklets sharing any active dormant candidate
+    # Connected components over tracklets sharing any active dormant candidate in `active_mask`
     visited = [False] * k_n
     for start_k in range(k_n):
         if visited[start_k]:
@@ -455,15 +469,21 @@ def _compute_jpda_bipartite_marginals(
         diag["component_sizes"].append(len(comp_k))
 
         if len(comp_k) == 1:
-            # Isolated single tracklet -> compute EXACT softmax over ALL M candidates (zero pruning!)
+            # Isolated single tracklet over its retained active_edges[k] (all M edges when k_n==1).
+            # Restricting to active_edges[k] guarantees strict candidate-graph consistency and zero
+            # cross-component column-capacity bleed when k_n >= 2.
             k = comp_k[0]
-            pruned_mass_per_row[k] = 0.0
-            scores = np.concatenate(([float(unk_ll[k])], ll_matrix[k]))
-            mx = float(np.max(scores))
-            ex = np.exp(scores - mx)
-            z = float(np.sum(ex))
-            marg_unk[k] = float(ex[0] / z)
-            marg_match[k, :] = ex[1:] / z
+            kept_k = active_edges[k]
+            if not kept_k:
+                marg_unk[k] = 1.0
+            else:
+                kept_arr = np.asarray(kept_k, dtype=np.int64)
+                scores = np.concatenate(([float(unk_ll[k])], ll_matrix[k, kept_arr]))
+                mx = float(np.max(scores))
+                ex = np.exp(scores - mx)
+                z = float(np.sum(ex))
+                marg_unk[k] = float(ex[0] / z)
+                marg_match[k, kept_arr] = ex[1:] / z
             diag["n_single_exact"] += 1
         elif len(comp_k) <= exact_max_k:
             # Exact enumeration of valid 1-to-1 joint matchings within connected component (over active_edges)
@@ -535,14 +555,113 @@ def _compute_jpda_bipartite_marginals(
                     marg_match[k, j] = float(sub_m[li, j_to_col[j]])
             diag["n_bp_approx"] += 1
 
-    # Recompute exact total pruned mass (after single-tracklet components zeroed their pruned_mass)
+    # Total independent-row softmax pruning-mass diagnostic across all rows
     diag["pruned_mass_total"] = float(np.sum(pruned_mass_per_row))
+    diag["independent_row_pruned_mass_total"] = diag["pruned_mass_total"]
     row_sums = np.sum(marg_match, axis=1) + marg_unk
     col_sums = np.sum(marg_match, axis=0)
     diag["max_row_sum_err"] = float(np.max(np.abs(row_sums - 1.0)))
     diag["max_col_cap_violation"] = float(np.max(np.maximum(0.0, col_sums - 1.0)))
 
     return (marg_match, marg_unk, diag) if return_diagnostics else (marg_match, marg_unk)
+
+
+def _solve_r5_global_assignment(
+    ll_mat: np.ndarray,
+    unk_ll: np.ndarray,
+    marg_match: np.ndarray,
+    marg_unk: np.ndarray,
+    active_mask: np.ndarray,
+    tau_accept: float,
+    *,
+    legacy_unpruned_hungarian: bool = False,
+) -> tuple[list[int | None], dict[str, int]]:
+    """Solve global 1-to-1 R5 assignment over the retained candidate graph with explicit I_unknown abstention.
+
+    Default (`legacy_unpruned_hungarian=False`):
+      - Restricts candidate edges strictly to:
+        `accept_mask = active_mask & (marg_match >= tau_accept) & (marg_match >= marg_unk[:, None])`
+      - Solves global 1-to-1 Hungarian maximizing `sum_{(k,j) in M} (marg_match[k,j] - tau_accept)` vs `0`
+        for abstaining to `I_unknown`.
+      - Guarantees every accepted edge lies in `active_mask`, satisfies `marg_match >= tau_accept`,
+        beats `I_unknown` (`marg_match >= marg_unk`), satisfies global 1-to-1 matching, and cannot be
+        blocked by a pruned or below-threshold edge.
+
+    Also computes legacy unpruned-`ll_mat` Hungarian diagnostics (`assign_diag`) for exact before/after auditing.
+    """
+    k_n, m_n = ll_mat.shape
+    assign_diag: dict[str, int] = {
+        "n_legacy_hungarian_selected_dormant": 0,
+        "n_legacy_hungarian_selected_pruned_edge": 0,
+        "n_legacy_hungarian_rejected_zero_marginal": 0,
+        "n_legacy_hungarian_rejected_below_tau": 0,
+        "n_legacy_hungarian_rejected_pos_below_tau": 0,
+        "n_subthreshold_blocking_events": 0,
+        "n_subthreshold_blocking_rows": 0,
+        "n_subthreshold_blocking_reassigned_rows": 0,
+        "n_legacy_accepted_total": 0,
+        "n_consistent_accepted_total": 0,
+        "n_consistent_pruned_violations": 0,
+        "n_consistent_threshold_violations": 0,
+    }
+    if k_n == 0 or m_n == 0:
+        return [None] * k_n, assign_diag
+
+    # 1. Legacy unpruned Hungarian diagnostic (for exact before/after audit instrumentation)
+    legacy_cost = np.full((k_n, m_n + k_n), 1e9, dtype=np.float64)
+    legacy_cost[:, :m_n] = -ll_mat
+    for li in range(k_n):
+        legacy_cost[li, m_n + li] = -unk_ll[li]
+    leg_r, leg_c = linear_sum_assignment(legacy_cost)
+    legacy_accepted: dict[int, int] = {}
+    for r_i, c_i in zip(leg_r, leg_c):
+        r_i = int(r_i)
+        c_i = int(c_i)
+        if c_i < m_n:
+            assign_diag["n_legacy_hungarian_selected_dormant"] += 1
+            if not bool(active_mask[r_i, c_i]):
+                assign_diag["n_legacy_hungarian_selected_pruned_edge"] += 1
+            p_rc = float(marg_match[r_i, c_i])
+            if p_rc >= tau_accept:
+                legacy_accepted[r_i] = c_i
+            else:
+                assign_diag["n_legacy_hungarian_rejected_below_tau"] += 1
+                if p_rc <= 0.0:
+                    assign_diag["n_legacy_hungarian_rejected_zero_marginal"] += 1
+                else:
+                    assign_diag["n_legacy_hungarian_rejected_pos_below_tau"] += 1
+
+    # 2. Consistent acceptable-edge global 1-to-1 Hungarian over `active_mask & (marg_match >= max(tau_accept, marg_unk))`
+    accept_mask = active_mask & (marg_match >= tau_accept) & (marg_match >= marg_unk[:, None])
+    cons_cost = np.full((k_n, m_n + k_n), 1e9, dtype=np.float64)
+    for li in range(k_n):
+        cons_cost[li, m_n + li] = 0.0
+        for lj in np.flatnonzero(accept_mask[li]):
+            cons_cost[li, int(lj)] = -(float(marg_match[li, int(lj)]) - tau_accept) - 1e-12
+    cons_r, cons_c = linear_sum_assignment(cons_cost)
+    cons_accepted: dict[int, int] = {}
+    for r_i, c_i in zip(cons_r, cons_c):
+        r_i = int(r_i)
+        c_i = int(c_i)
+        if c_i < m_n and bool(accept_mask[r_i, c_i]):
+            cons_accepted[r_i] = c_i
+            if not bool(active_mask[r_i, c_i]):
+                assign_diag["n_consistent_pruned_violations"] += 1
+            if float(marg_match[r_i, c_i]) < tau_accept:
+                assign_diag["n_consistent_threshold_violations"] += 1
+
+    assign_diag["n_legacy_accepted_total"] = len(legacy_accepted)
+    assign_diag["n_consistent_accepted_total"] = len(cons_accepted)
+    if cons_accepted != legacy_accepted:
+        assign_diag["n_subthreshold_blocking_events"] = 1
+        for r_i, c_new in cons_accepted.items():
+            if r_i not in legacy_accepted:
+                assign_diag["n_subthreshold_blocking_rows"] += 1
+            elif legacy_accepted[r_i] != c_new:
+                assign_diag["n_subthreshold_blocking_reassigned_rows"] += 1
+
+    active_accepted = legacy_accepted if legacy_unpruned_hungarian else cons_accepted
+    return [active_accepted.get(r_i, None) for r_i in range(k_n)], assign_diag
 
 
 def run_online_association_period(
@@ -577,14 +696,30 @@ def run_online_association_period(
         "n_events_total": 0,
         "n_rows_total": 0,
         "n_rows_gt5_viable": 0,
+        "n_pruned_edges_total": 0,
         "pruned_mass_sum": 0.0,
         "max_pruned_mass_row": 0.0,
+        "independent_row_pruned_mass_sum": 0.0,
+        "max_independent_row_pruned_mass_row": 0.0,
         "component_size_hist": {},
         "n_single_exact": 0,
         "n_multi_exact": 0,
         "n_bp_approx": 0,
         "max_row_sum_err": 0.0,
         "max_col_cap_violation": 0.0,
+        # Week 6.1.1 candidate-graph & assignment consistency instrumentation
+        "n_legacy_hungarian_selected_dormant": 0,
+        "n_legacy_hungarian_selected_pruned_edge": 0,
+        "n_legacy_hungarian_rejected_zero_marginal": 0,
+        "n_legacy_hungarian_rejected_below_tau": 0,
+        "n_legacy_hungarian_rejected_pos_below_tau": 0,
+        "n_subthreshold_blocking_events": 0,
+        "n_subthreshold_blocking_rows": 0,
+        "n_subthreshold_blocking_reassigned_rows": 0,
+        "n_legacy_accepted_total": 0,
+        "n_consistent_accepted_total": 0,
+        "n_consistent_pruned_violations": 0,
+        "n_consistent_threshold_violations": 0,
     }
 
     for frame in stream.frames:
@@ -737,9 +872,10 @@ def run_online_association_period(
                 marg_match = np.zeros((k_n, m_n), dtype=np.float64)
                 marg_unk = np.zeros(k_n, dtype=np.float64)
                 pruned_mass_rows = np.zeros(k_n, dtype=np.float64)
+                active_mask = np.ones((k_n, m_n), dtype=bool)
 
                 if cfg.mode == "R5":
-                    # Global 1-to-1 MAP assignment via Hungarian on (K x (M + K)) + JPDA bipartite marginals
+                    # Bipartite marginals over retained candidate graph `active_mask`
                     marg_match, marg_unk, jdiag = _compute_jpda_bipartite_marginals(
                         ll_mat,
                         unk_ll,
@@ -749,13 +885,20 @@ def run_online_association_period(
                         bp_iters=cfg.jpda_bp_iters,
                         return_diagnostics=True,
                     )
-                    pruned_mass_rows = jdiag["pruned_mass_per_row"]
+                    active_mask = jdiag["active_mask"]
+                    pruned_mass_rows = jdiag["independent_row_pruned_mass_per_row"]
                     jpda_agg["n_events_total"] += 1
                     jpda_agg["n_rows_total"] += jdiag["n_rows"]
                     jpda_agg["n_rows_gt5_viable"] += jdiag["n_rows_gt5_viable"]
-                    jpda_agg["pruned_mass_sum"] += jdiag["pruned_mass_total"]
+                    jpda_agg["n_pruned_edges_total"] += jdiag["n_pruned_edges_total"]
+                    jpda_agg["pruned_mass_sum"] += jdiag["independent_row_pruned_mass_total"]
+                    jpda_agg["independent_row_pruned_mass_sum"] += jdiag["independent_row_pruned_mass_total"]
                     if len(pruned_mass_rows) > 0:
-                        jpda_agg["max_pruned_mass_row"] = max(jpda_agg["max_pruned_mass_row"], float(np.max(pruned_mass_rows)))
+                        rmax = float(np.max(pruned_mass_rows))
+                        jpda_agg["max_pruned_mass_row"] = max(jpda_agg["max_pruned_mass_row"], rmax)
+                        jpda_agg["max_independent_row_pruned_mass_row"] = max(
+                            jpda_agg["max_independent_row_pruned_mass_row"], rmax
+                        )
                     for cs in jdiag["component_sizes"]:
                         ck = str(int(cs))
                         jpda_agg["component_size_hist"][ck] = jpda_agg["component_size_hist"].get(ck, 0) + 1
@@ -765,16 +908,17 @@ def run_online_association_period(
                     jpda_agg["max_row_sum_err"] = max(jpda_agg["max_row_sum_err"], jdiag["max_row_sum_err"])
                     jpda_agg["max_col_cap_violation"] = max(jpda_agg["max_col_cap_violation"], jdiag["max_col_cap_violation"])
 
-                    cost = np.full((k_n, m_n + k_n), 1e9, dtype=np.float64)
-                    cost[:, :m_n] = -ll_mat
-                    for li in range(k_n):
-                        cost[li, m_n + li] = -unk_ll[li]
-                    row_ind, col_ind = linear_sum_assignment(cost)
-                    for r_i, c_i in zip(row_ind, col_ind):
-                        if c_i < m_n and marg_match[r_i, c_i] >= cfg.tau_accept:
-                            chosen_dormant_col[r_i] = int(c_i)
-                        else:
-                            chosen_dormant_col[r_i] = None
+                    chosen_dormant_col, assign_diag = _solve_r5_global_assignment(
+                        ll_mat,
+                        unk_ll,
+                        marg_match,
+                        marg_unk,
+                        active_mask,
+                        cfg.tau_accept,
+                        legacy_unpruned_hungarian=cfg.legacy_unpruned_hungarian,
+                    )
+                    for dk, dv in assign_diag.items():
+                        jpda_agg[dk] += dv
                 else:
                     # Independent per-tracklet scoring (R1, R2, R3, R4)
                     # Note: R1-R3 can optionally greedily claim a dormant ID sequentially, OR independent R4 can
@@ -865,7 +1009,7 @@ def run_online_association_period(
                     app_k = apps[b_idx] if apps is not None else None
                     cj = chosen_dormant_col[li]
 
-                    # Build COMPLETE sorted candidate probability distribution (zero silent truncation!)
+                    # Build COMPLETE sorted candidate probability distribution over retained edges (zero top-5 truncation!)
                     order_all = np.argsort(-marg_match[li])
                     all_cands: list[tuple[int, str, float]] = []
                     for col_idx in order_all:
@@ -877,6 +1021,11 @@ def run_online_association_period(
                         all_cands.append((did, last_trk, p_val))
                     top_cands = [c for c in all_cands[:5] if c[2] > 1e-6]
                     pmass = float(pruned_mass_rows[li])
+                    pruned_last_trks = [
+                        mgr.identities[dormant_ids[j]].associated_tracklets[-1]
+                        for j in range(m_n)
+                        if not bool(active_mask[li, j])
+                    ]
 
                     best_col = int(np.argmax(marg_match[li]))
                     best_did = dormant_ids[best_col]
@@ -930,6 +1079,7 @@ def run_online_association_period(
                                 best_candidate_prob=best_prob,
                                 best_candidate_dist_m=best_dist,
                                 best_candidate_maha=best_maha,
+                                pruned_candidate_last_tracklets=pruned_last_trks,
                             )
                         )
                     else:
@@ -968,6 +1118,7 @@ def run_online_association_period(
                                 best_candidate_prob=best_prob,
                                 best_candidate_dist_m=best_dist,
                                 best_candidate_maha=best_maha,
+                                pruned_candidate_last_tracklets=pruned_last_trks,
                             )
                         )
 
