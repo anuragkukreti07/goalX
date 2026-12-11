@@ -485,6 +485,33 @@ class OnlineIdentityStateManager:
             k_cnt,
         )
 
+    def _build_active_team_groups(
+        self,
+        active_ids: list[int],
+        active_xy_override: dict[int, np.ndarray] | None = None,
+    ) -> tuple[dict[str, list[tuple[int, np.ndarray]]], list[tuple[int, np.ndarray]]]:
+        active_by_team: dict[str, list[tuple[int, np.ndarray]]] = {}
+        all_active: list[tuple[int, np.ndarray]] = []
+        for aid in active_ids:
+            ah = self.identities[aid]
+            xy = active_xy_override[aid] if (active_xy_override is not None and aid in active_xy_override) else ah.last_obs_xy
+            all_active.append((aid, xy))
+            if len(self.team_vocab) > 0:
+                tm, tc = ah.map_team(self.team_vocab)
+                if tm is not None and tc >= 0.60:
+                    active_by_team.setdefault(tm, []).append((aid, xy))
+        return active_by_team, all_active
+
+    def _b2_var_scalar(self, dt_s: float) -> float:
+        b2 = self.b2_cfg
+        g = b2.damping_gamma
+        eff = (1.0 - math.exp(-g * dt_s)) / g if g > 1e-9 else dt_s
+        return float(
+            b2.obs_sigma_m ** 2
+            + (b2.vel_sigma_mps * eff) ** 2
+            + b2.q_pos_m2ps2 * (dt_s ** 2)
+        )
+
     def predict_dormant_batch(
         self,
         *,
@@ -496,26 +523,16 @@ class OnlineIdentityStateManager:
         use_neg_ev: bool = True,
         one_step_prop_var_m2: float = 0.0,
     ) -> dict[int, DormantPrediction]:
-        """Compute causal B2, B5, and optional non-recursive Week 5 negative-evidence predictions.
+        """Compute causal B2, B5, and optional non-recursive Week 5 negative-evidence predictions at `timestamp_s`.
 
-        For re-entry scoring at frame `t`, pass `est_camera` from frame `t - 1` (immediately before
-        re-entry when D_{t-1}=0) and `one_step_prop_var_m2 = (3.0 * dt)^2` so boundary-hugging
-        off-screen mass smoothly diffuses across the newly uncovered camera edge!
-        For downstream off-screen spatial evaluation at frame `t` (when D_t=0), pass `est_camera`
-        at frame `t` and `one_step_prop_var_m2 = 0.0`.
+        Intended for downstream off-screen spatial evaluation at frame `t` (when D_t=0 and `est_camera`
+        is at frame `t`, with `one_step_prop_var_m2=0.0`). For temporally aligned re-entry prediction
+        from last unobserved frame `t_prev` -> re-entry frame `t`, use `predict_dormant_for_reentry()`.
         """
         if not dormant_ids:
             return {}
 
-        active_by_team: dict[str, list[tuple[int, np.ndarray]]] = {}
-        all_active: list[tuple[int, np.ndarray]] = []
-        for aid in active_ids:
-            ah = self.identities[aid]
-            all_active.append((aid, ah.last_obs_xy))
-            if len(self.team_vocab) > 0:
-                tm, tc = ah.map_team(self.team_vocab)
-                if tm is not None and tc >= 0.60:
-                    active_by_team.setdefault(tm, []).append((aid, ah.last_obs_xy))
+        active_by_team, all_active = self._build_active_team_groups(active_ids)
 
         m = len(dormant_ids)
         b2_means = np.zeros((m, 2), dtype=np.float64)
@@ -575,5 +592,136 @@ class OnlineIdentityStateManager:
                 negev_cov_xy=ne_covs[idx],
                 n_teammates_used=int(k_teammates[idx]),
                 used_neg_ev=applied_ne,
+            )
+        return out
+
+    def predict_dormant_for_reentry(
+        self,
+        *,
+        dormant_ids: list[int],
+        reentry_timestamp_s: float,
+        active_ids_now: list[int],
+        prev_timestamp_s: float | None,
+        prev_active_ids: list[int],
+        prev_active_xy: dict[int, np.ndarray],
+        prev_est_camera: EstimatedCameraObservation | None,
+        use_b5: bool = True,
+        use_neg_ev: bool = True,
+    ) -> dict[int, DormantPrediction]:
+        """Temporally consistent 3-step causal re-entry prediction from last unobserved frame `t_prev` -> `t`.
+
+        Ordering (zero double-counting of B2 process variance, exact camera/state timestamp alignment):
+        1. Predict dormant prior (`B2` / `B5`) at `t_prev` using ONLY `prev_active_xy` from `t_prev`.
+        2. Apply Week 5 current-frame non-recursive negative-observation likelihood using `prev_est_camera`
+           at `t_prev` (strictly matched to `t_prev`, zero future camera peek!).
+        3. Propagate posterior from `t_prev` -> `reentry_timestamp_s` through the exact incremental B2
+           damped-CV displacement and exact incremental B2 variance `var_B2(age_t) - var_B2(age_prev)`.
+           Identity check: when `strength=0` and `use_b5=False`, reproduces `B2(t)` bit-for-bit!
+        """
+        if not dormant_ids:
+            return {}
+
+        # Always compute exact causal B2(t) and B5(t) at reentry_timestamp_s (using current active teammates at t)
+        active_now_by_team, all_active_now = self._build_active_team_groups(active_ids_now)
+        prev_by_team, all_active_prev = self._build_active_team_groups(prev_active_ids, active_xy_override=prev_active_xy)
+
+        m = len(dormant_ids)
+        b2_means_t = np.zeros((m, 2), dtype=np.float64)
+        b2_covs_t = np.zeros((m, 2, 2), dtype=np.float64)
+        b5_means_t = np.zeros((m, 2), dtype=np.float64)
+        b5_covs_t = np.zeros((m, 2, 2), dtype=np.float64)
+        ages_t = np.zeros(m, dtype=np.float64)
+        k_teammates_t = np.zeros(m, dtype=np.int32)
+
+        # Indices eligible for temporally aligned t_prev negative-evidence filtering
+        ne_eligible_idx: list[int] = []
+        prior_prev_means: list[np.ndarray] = []
+        prior_prev_covs: list[np.ndarray] = []
+        delta_means: list[np.ndarray] = []
+        delta_vars: list[float] = []
+
+        g = self.b2_cfg.damping_gamma
+        for idx, iid in enumerate(dormant_ids):
+            hyp = self.identities[iid]
+            age_t = max(float(reentry_timestamp_s - hyp.last_obs_ts), 1e-3)
+            ages_t[idx] = age_t
+            m2_t, c2_t = self._predict_b2_single(hyp, age_t)
+            b2_means_t[idx] = m2_t
+            b2_covs_t[idx] = c2_t
+            if use_b5:
+                m5_t, c5_t, kt_t = self._predict_b5_single(hyp, m2_t, c2_t, active_now_by_team, all_active_now)
+            else:
+                m5_t, c5_t, kt_t = m2_t.copy(), c2_t.copy(), 0
+            b5_means_t[idx] = m5_t
+            b5_covs_t[idx] = c5_t
+            k_teammates_t[idx] = kt_t
+
+            # Check if hyp was already unobserved at prev_timestamp_s (age_prev > 0) and prev_est_camera exists
+            if (
+                use_neg_ev
+                and prev_est_camera is not None
+                and prev_timestamp_s is not None
+                and prev_timestamp_s > hyp.last_obs_ts + 1e-6
+                and reentry_timestamp_s > prev_timestamp_s + 1e-6
+            ):
+                age_prev = float(prev_timestamp_s - hyp.last_obs_ts)
+                m2_p, c2_p = self._predict_b2_single(hyp, age_prev)
+                if use_b5:
+                    m5_p, c5_p, _ = self._predict_b5_single(hyp, m2_p, c2_p, prev_by_team, all_active_prev)
+                else:
+                    m5_p, c5_p = m2_p, c2_p
+
+                # Exact incremental damped-CV mean displacement & variance growth over [age_prev, age_t]
+                eff_t = (1.0 - math.exp(-g * age_t)) / g if g > 1e-9 else age_t
+                eff_p = (1.0 - math.exp(-g * age_prev)) / g if g > 1e-9 else age_prev
+                d_mu = hyp.last_vel * (eff_t - eff_p)
+                d_var = max(0.0, self._b2_var_scalar(age_t) - self._b2_var_scalar(age_prev))
+
+                ne_eligible_idx.append(idx)
+                prior_prev_means.append(m5_p)
+                prior_prev_covs.append(c5_p)
+                delta_means.append(d_mu)
+                delta_vars.append(d_var)
+
+        ne_means_t = b5_means_t.copy()
+        ne_covs_t = b5_covs_t.copy()
+        used_ne_flags = [False] * m
+
+        if ne_eligible_idx and prev_est_camera is not None:
+            k_el = len(ne_eligible_idx)
+            mp_arr = np.vstack(prior_prev_means)
+            cp_arr = np.stack(prior_prev_covs, axis=0)
+            h_batch = np.repeat(prev_est_camera.est_homography_pitch_to_img[None, :, :], k_el, axis=0)
+            ne_out = update_batch_gaussians_with_negative_evidence(
+                means_prior=mp_arr,
+                covs_prior=cp_arr,
+                H_est_batch=h_batch,
+                sigma_u=float(prev_est_camera.boundary_sigma_u),
+                sigma_v=float(prev_est_camera.boundary_sigma_v),
+                cfg=self.negev_cfg,
+                ys_eval=None,
+                compute_hdr=False,
+            )
+            post_m_prev = np.asarray(ne_out["mean_post"], dtype=np.float64)
+            post_c_prev = np.asarray(ne_out["cov_post"], dtype=np.float64)
+            eye2 = np.eye(2, dtype=np.float64)
+            for local_i, orig_idx in enumerate(ne_eligible_idx):
+                ne_means_t[orig_idx] = post_m_prev[local_i] + delta_means[local_i]
+                ne_covs_t[orig_idx] = _sym_psd(post_c_prev[local_i] + delta_vars[local_i] * eye2)
+                used_ne_flags[orig_idx] = True
+
+        out: dict[int, DormantPrediction] = {}
+        for idx, iid in enumerate(dormant_ids):
+            out[iid] = DormantPrediction(
+                identity_id=iid,
+                evidence_age_s=float(ages_t[idx]),
+                b2_mean_xy=b2_means_t[idx],
+                b2_cov_xy=b2_covs_t[idx],
+                b5_mean_xy=b5_means_t[idx],
+                b5_cov_xy=b5_covs_t[idx],
+                negev_mean_xy=ne_means_t[idx],
+                negev_cov_xy=ne_covs_t[idx],
+                n_teammates_used=int(k_teammates_t[idx]),
+                used_neg_ev=used_ne_flags[idx],
             )
         return out

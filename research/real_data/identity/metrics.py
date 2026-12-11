@@ -49,19 +49,24 @@ def _is_true_reentry_match(
     return True, True, (matched_true_ent == tmeta.true_entity_id)
 
 
+def _candidate_list_full(dec: AssociationDecisionRecord) -> list[tuple[int, str, float]]:
+    """Return complete candidate marginal distribution (never silently truncated to top-5)."""
+    return dec.all_candidate_probs if dec.all_candidate_probs else dec.top_candidates
+
+
 def _true_candidate_prob(
     dec: AssociationDecisionRecord,
     truth: FragmentationGroundTruth,
 ) -> tuple[float, int | None]:
-    """Return posterior probability assigned to the true outcome (true entity or I_unknown) and rank."""
+    """Return posterior probability assigned to the true outcome (true entity or I_unknown) and rank
+    using the COMPLETE candidate distribution (including ranks > 5)."""
     tmeta = truth.tracklet_truths[dec.tracklet_id]
     if tmeta.is_first_appearance:
         return float(np.clip(dec.unknown_prob, 1e-6, 1.0)), 1 if dec.unknown_prob >= dec.best_candidate_prob else 2
 
-    # Sum probability over any candidate in top_candidates whose last tracklet matches true_entity_id
     best_rank: int | None = None
     p_true = 0.0
-    for rank_idx, (_iid, last_trk, prob) in enumerate(dec.top_candidates, start=1):
+    for rank_idx, (_iid, last_trk, prob) in enumerate(_candidate_list_full(dec), start=1):
         if truth.tracklet_to_entity.get(last_trk) == tmeta.true_entity_id:
             p_true += prob
             if best_rank is None:
@@ -93,6 +98,9 @@ def evaluate_association_period(
     nll_vals: list[float] = []
     brier_vals: list[float] = []
     conf_pairs: list[tuple[float, float]] = []  # (predicted_conf, is_correct) for ECE
+    n_true_ranked_gt5 = 0
+    pruned_masses: list[float] = []
+    max_prob_sum_err = 0.0
 
     # Per-stratum accumulators
     by_gap_band: dict[str, dict[str, int]] = {
@@ -144,6 +152,8 @@ def evaluate_association_period(
                 top3_correct += 1
             if rank_true is not None and rank_true <= 5:
                 top5_correct += 1
+            if rank_true is not None and rank_true > 5:
+                n_true_ranked_gt5 += 1
 
             # Coverage-vs-accuracy data: best dormant candidate prob & whether best candidate is true entity
             best_is_true = (
@@ -208,14 +218,22 @@ def evaluate_association_period(
             else:
                 by_role[r_k]["missed"] += 1
 
-        # Confidence quality over all decisions where >=1 dormant candidate existed
+        # Confidence quality over all decisions where >=1 dormant candidate existed (COMPLETE distribution!)
         if dec.n_dormant_candidates > 0:
+            full_cands = _candidate_list_full(dec)
             p_true, _ = _true_candidate_prob(dec, truth)
             nll_vals.append(-math.log(p_true))
-            # Multi-class Brier score: (1 - p_true)^2 + sum_{other} p_other^2
-            # Approximate sum_{other} p_other^2 cleanly using unknown + top_candidates
-            all_p = [dec.unknown_prob] + [p for _, _, p in dec.top_candidates]
-            sum_sq = sum(p * p for p in all_p)
+
+            # Exact full-distribution entity-grouped multi-class Brier score:
+            # sum_{class c} (p_c - 1[c == true_class])^2 = 1 - 2*p_true + sum_c p_c^2
+            class_probs: dict[str, float] = {"__UNKNOWN__": float(dec.unknown_prob)}
+            for _iid, last_trk, p in full_cands:
+                ent_k = truth.tracklet_to_entity.get(last_trk, f"__CAND_{_iid}")
+                class_probs[ent_k] = class_probs.get(ent_k, 0.0) + float(p)
+            total_mass = sum(class_probs.values())
+            max_prob_sum_err = max(max_prob_sum_err, abs(total_mass - 1.0))
+            pruned_masses.append(float(getattr(dec, "pruned_mass", 0.0)))
+            sum_sq = sum(p * p for p in class_probs.values())
             brier = 1.0 - 2.0 * p_true + sum_sq
             brier_vals.append(max(0.0, float(brier)))
             # Predicted confidence of the chosen action (matched candidate prob or unknown prob)
@@ -416,12 +434,17 @@ def evaluate_association_period(
         },
         "confidence": {
             "n_scored": len(nll_vals),
+            "n_true_ranked_gt5": n_true_ranked_gt5,
+            "max_prob_sum_err": round(float(max_prob_sum_err), 8),
+            "mean_pruned_mass": round(float(np.mean(pruned_masses)), 8) if pruned_masses else 0.0,
+            "max_pruned_mass": round(float(np.max(pruned_masses)), 8) if pruned_masses else 0.0,
             "assoc_nll_nats": round(float(np.mean(nll_vals)), 4) if nll_vals else None,
             "brier_score": round(float(np.mean(brier_vals)), 4) if brier_vals else None,
             "ece_10bin": round(ece, 4) if math.isfinite(ece) else None,
             "calibration_bins": calib_bins,
             "coverage_vs_accuracy": cov_acc_curve,
         },
+        "jpda_diagnostics": output.jpda_diagnostics,
         "by_gap_band": _finalize_strata(by_gap_band),
         "by_gap_cause": _finalize_strata(by_gap_cause),
         "by_simultaneous_reentries": _finalize_strata(by_simultaneous),

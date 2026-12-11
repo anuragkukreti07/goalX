@@ -1,7 +1,19 @@
 {
-  "showcase_id": "goalx_week6_identity_reentry_v1",
-  "generated_at_utc": "2026-12-11 05:53 UTC",
-  "commit_sha": "cf5fed0a43fa76f273fb061885507ecc762210a9",
+  "showcase_id": "goalx_week6_identity_reentry_v1_1",
+  "generated_at_utc": "2026-12-11 07:30 UTC",
+  "provenance": {
+    "benchmark_baseline_commit": "cf5fed0a43fa76f273fb061885507ecc762210a9",
+    "locked_week6_commit": "414571e0333df1a0ad9e7377860b0c3a1492ae48",
+    "generator_revision": "414571e0333df1a0ad9e7377860b0c3a1492ae48",
+    "experiment_config": "research/real_data/configs/week6_identity.json",
+    "evaluation_result_sources": [
+      "data/external/normalized/week6_outputs/week6_level_a_results.json",
+      "data/external/normalized/week6_outputs/week6_level_b_soccernet_results.json",
+      "data/external/normalized/week6_outputs/week6_1_closure_audit_results.json"
+    ],
+    "final_committed_asset_revision": "recorded_in_git_commit_history_upon_commit"
+  },
+  "commit_sha": "414571e0333df1a0ad9e7377860b0c3a1492ae48",
   "html_gallery": "index.html",
   "n_static_figures": 6,
   "n_videos": 1,
@@ -18,7 +30,7 @@
       "method": "R0-R5 (Week 6 Identity Association)",
       "camera_policy": "medium_broadcast (realistic_primary uncertain camera)",
       "evaluation_split": "DFL 7-match LOMO + Metrica 3-match zero-shot",
-      "commit_sha": "cf5fed0a43fa76f273fb061885507ecc762210a9",
+      "commit_sha": "414571e0333df1a0ad9e7377860b0c3a1492ae48",
       "shows_ground_truth": false,
       "contains_synthetic_camera_or_dropout": true,
       "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_week6_showcase.py"
@@ -35,7 +47,7 @@
       "method": "R0-R5 (Week 6 Identity Association)",
       "camera_policy": "medium_broadcast (realistic_primary uncertain camera)",
       "evaluation_split": "DFL 7-match LOMO + Metrica 3-match zero-shot",
-      "commit_sha": "cf5fed0a43fa76f273fb061885507ecc762210a9",
+      "commit_sha": "414571e0333df1a0ad9e7377860b0c3a1492ae48",
       "shows_ground_truth": false,
       "contains_synthetic_camera_or_dropout": true,
       "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_week6_showcase.py"
@@ -52,7 +64,7 @@
       "method": "R0-R5 (Week 6 Identity Association)",
       "camera_policy": "medium_broadcast",
       "evaluation_split": "DFL 7-match LOMO + Metrica 3-match zero-shot",
-      "commit_sha": "cf5fed0a43fa76f273fb061885507ecc762210a9",
+      "commit_sha": "414571e0333df1a0ad9e7377860b0c3a1492ae48",
       "shows_ground_truth": false,
       "contains_synthetic_camera_or_dropout": true,
       "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_week6_showcase.py"
@@ -69,7 +81,7 @@
       "method": "R0-R5 (Week 6 Identity Association)",
       "camera_policy": "medium_broadcast",
       "evaluation_split": "DFL 7-match LOMO + Metrica 3-match zero-shot",
-      "commit_sha": "cf5fed0a43fa76f273fb061885507ecc762210a9",
+      "commit_sha": "414571e0333df1a0ad9e7377860b0c3a1492ae48",
       "shows_ground_truth": false,
       "contains_synthetic_camera_or_dropout": true,
       "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_week6_showcase.py"
@@ -86,7 +98,7 @@
       "method": "R0-R5 (Week 6 Identity Association)",
       "camera_policy": "All 4 policies",
       "evaluation_split": "DFL-MAT-J03WMX ablation suite",
-      "commit_sha": "cf5fed0a43fa76f273fb061885507ecc762210a9",
+      "commit_sha": "414571e0333df1a0ad9e7377860b0c3a1492ae48",
       "shows_ground_truth": false,
       "contains_synthetic_camera_or_dropout": true,
       "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_week6_showcase.py"
@@ -103,7 +115,7 @@
       "method": "R0-R5 (Week 6 Identity Association)",
       "camera_policy": "All 4 policies",
       "evaluation_split": "DFL-MAT-J03WMX ablation suite",
-      "commit_sha": "cf5fed0a43fa76f273fb061885507ecc762210a9",
+      "commit_sha": "414571e0333df1a0ad9e7377860b0c3a1492ae48",
       "shows_ground_truth": false,
       "contains_synthetic_camera_or_dropout": true,
       "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_week6_showcase.py"
@@ -120,7 +132,7 @@
       "method": "R0-R5 (Week 6 Identity Association)",
       "camera_policy": "Real broadcast camera (SoccerNet GSR)",
       "evaluation_split": "58 real SoccerNet GSR sequences (15 with 1080p RGB crops)",
-      "commit_sha": "cf5fed0a43fa76f273fb061885507ecc762210a9",
+      "commit_sha": "414571e0333df1a0ad9e7377860b0c3a1492ae48",
       "shows_ground_truth": false,
       "contains_synthetic_camera_or_dropout": false,
       "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_week6_showcase.py"
@@ -137,7 +149,7 @@
       "method": "R0-R5 (Week 6 Identity Association)",
       "camera_policy": "Real broadcast camera (SoccerNet GSR)",
       "evaluation_split": "58 real SoccerNet GSR sequences (15 with 1080p RGB crops)",
-      "commit_sha": "cf5fed0a43fa76f273fb061885507ecc762210a9",
+      "commit_sha": "414571e0333df1a0ad9e7377860b0c3a1492ae48",
       "shows_ground_truth": false,
       "contains_synthetic_camera_or_dropout": false,
       "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_week6_showcase.py"
@@ -155,7 +167,7 @@
       "method": "R0-R5 (Week 6 Identity Association)",
       "camera_policy": "medium_broadcast (realistic_primary uncertain camera)",
       "evaluation_split": "DFL-MAT-J03WMX Period 2 case snapshots",
-      "commit_sha": "cf5fed0a43fa76f273fb061885507ecc762210a9",
+      "commit_sha": "414571e0333df1a0ad9e7377860b0c3a1492ae48",
       "shows_ground_truth": true,
       "contains_synthetic_camera_or_dropout": true,
       "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_week6_showcase.py"
@@ -173,7 +185,7 @@
       "method": "R0-R5 (Week 6 Identity Association)",
       "camera_policy": "medium_broadcast (realistic_primary uncertain camera)",
       "evaluation_split": "DFL-MAT-J03WMX Period 2 case snapshots",
-      "commit_sha": "cf5fed0a43fa76f273fb061885507ecc762210a9",
+      "commit_sha": "414571e0333df1a0ad9e7377860b0c3a1492ae48",
       "shows_ground_truth": true,
       "contains_synthetic_camera_or_dropout": true,
       "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_week6_showcase.py"
@@ -190,7 +202,7 @@
       "method": "R0-R5 (Week 6 Identity Association)",
       "camera_policy": "medium_broadcast",
       "evaluation_split": "All 10 held-out matches (7 DFL + 3 Metrica)",
-      "commit_sha": "cf5fed0a43fa76f273fb061885507ecc762210a9",
+      "commit_sha": "414571e0333df1a0ad9e7377860b0c3a1492ae48",
       "shows_ground_truth": false,
       "contains_synthetic_camera_or_dropout": true,
       "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_week6_showcase.py"
@@ -207,7 +219,7 @@
       "method": "R0-R5 (Week 6 Identity Association)",
       "camera_policy": "medium_broadcast",
       "evaluation_split": "All 10 held-out matches (7 DFL + 3 Metrica)",
-      "commit_sha": "cf5fed0a43fa76f273fb061885507ecc762210a9",
+      "commit_sha": "414571e0333df1a0ad9e7377860b0c3a1492ae48",
       "shows_ground_truth": false,
       "contains_synthetic_camera_or_dropout": true,
       "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_week6_showcase.py"
@@ -221,11 +233,11 @@
         "week6_level_a_results.json",
         "week2_cache/dfl_idsse__DFL-MAT-J03WMX__p2__fps5.npz"
       ],
-      "dataset": "DFL-MAT-J03WMX Period 2 (212.8\u2013227.6 s)",
+      "dataset": "DFL-MAT-J03WMX Period 2 (199.2\u2013214.0 s)",
       "method": "R5_global_bipartite (B5+NegEv prior, 5% noisy team, realistic_primary uncertain camera)",
       "camera_policy": "medium_broadcast",
-      "evaluation_split": "DFL-MAT-J03WMX Period 2 (212.8\u2013227.6 s)",
-      "commit_sha": "cf5fed0a43fa76f273fb061885507ecc762210a9",
+      "evaluation_split": "DFL-MAT-J03WMX Period 2 (199.2\u2013214.0 s)",
+      "commit_sha": "414571e0333df1a0ad9e7377860b0c3a1492ae48",
       "shows_ground_truth": true,
       "contains_synthetic_camera_or_dropout": true,
       "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_week6_showcase.py"
@@ -239,11 +251,11 @@
         "week6_level_a_results.json",
         "week2_cache/dfl_idsse__DFL-MAT-J03WMX__p2__fps5.npz"
       ],
-      "dataset": "DFL-MAT-J03WMX Period 2 (212.8\u2013227.6 s)",
+      "dataset": "DFL-MAT-J03WMX Period 2 (199.2\u2013214.0 s)",
       "method": "R5_global_bipartite (B5+NegEv prior, 5% noisy team, realistic_primary uncertain camera)",
       "camera_policy": "medium_broadcast",
-      "evaluation_split": "DFL-MAT-J03WMX Period 2 (212.8\u2013227.6 s)",
-      "commit_sha": "cf5fed0a43fa76f273fb061885507ecc762210a9",
+      "evaluation_split": "DFL-MAT-J03WMX Period 2 (199.2\u2013214.0 s)",
+      "commit_sha": "414571e0333df1a0ad9e7377860b0c3a1492ae48",
       "shows_ground_truth": true,
       "contains_synthetic_camera_or_dropout": true,
       "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_week6_showcase.py"
@@ -257,11 +269,11 @@
         "week6_level_a_results.json",
         "week2_cache/dfl_idsse__DFL-MAT-J03WMX__p2__fps5.npz"
       ],
-      "dataset": "DFL-MAT-J03WMX Period 2 (212.8\u2013227.6 s)",
+      "dataset": "DFL-MAT-J03WMX Period 2 (199.2\u2013214.0 s)",
       "method": "R5_global_bipartite (B5+NegEv prior, 5% noisy team, realistic_primary uncertain camera)",
       "camera_policy": "medium_broadcast",
-      "evaluation_split": "DFL-MAT-J03WMX Period 2 (212.8\u2013227.6 s)",
-      "commit_sha": "cf5fed0a43fa76f273fb061885507ecc762210a9",
+      "evaluation_split": "DFL-MAT-J03WMX Period 2 (199.2\u2013214.0 s)",
+      "commit_sha": "414571e0333df1a0ad9e7377860b0c3a1492ae48",
       "shows_ground_truth": true,
       "contains_synthetic_camera_or_dropout": true,
       "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_week6_showcase.py"

@@ -11,10 +11,11 @@
   - `research/real_data/identity/soccernet_level_b.py` (real 1080p SoccerNet GSR loader & causal RGB crop descriptor)
   - `research/real_data/evaluation/week6_benchmark.py` (Level A 10-match benchmark & ablations)
   - `research/real_data/evaluation/week6_level_b_soccernet.py` (Level B 58-sequence + 15-crop-sequence benchmark)
-- **Automated Verification Gate:** `research/real_data/evaluation/test_week6_identity.py` (`7/7` tests) + `test_showcase_visualizations.py`
 - **Authoritative Results Files (Git-ignored):**
-  - `data/external/normalized/week6_outputs/week6_level_a_results.json` (Level A: 7 DFL LOMO + 3 Metrica zero-shot)
-  - `data/external/normalized/week6_outputs/week6_level_b_soccernet_results.json` (Level B: 58 real SoccerNet GSR sequences)
+  - `data/external/normalized/week6_outputs/week6_level_a_results.json` (locked original Week 6 Level A: 7 DFL LOMO + 3 Metrica zero-shot)
+  - `data/external/normalized/week6_outputs/week6_level_b_soccernet_results.json` (locked original Week 6 Level B: 58 real SoccerNet GSR sequences)
+  - `data/external/normalized/week6_outputs/week6_1_closure_audit_results.json` (Week 6.1 closure audit: temporally aligned filter, full-distribution NLL/Brier, Williams-Lau BP telemetry, score ablations, and Level B 3-fold grouped CV)
+- **Automated Verification Gate:** `research/real_data/evaluation/test_week6_identity.py` (`11/11` tests) + `test_showcase_visualizations.py` (`5/5` tests)
 - **Visual Showcase:** `reports/visualizations/week6/index.html` (`manifest.json`, `6` PNG/SVG figures, `1` 1280×720 MP4 + GIF replay, `GoalX_Week6_Identity_Reentry.zip`)
 
 ---
@@ -181,8 +182,10 @@ Strictly separated from Level A, evaluated directly on real `1080p` broadcast se
 | `R5_geom_plus_annotated_team_diag` *(annotated team diag†)* | `70.6%` | `4.8%` | `24.6%` | `91.1%` | `78.6%` | `81.3%` | `0.979` | `0.249` |
 | `R5_visual_app_plus_annotated_team_diag` *(crops + team diag†)* | `73.8%` | `6.5%` | `19.6%` | `89.5%` | `80.3%` | `83.5%` | `0.929` | `0.250` |
 
-- **Real visual appearance payoff (`15/15` sequence wins):** Extracting strictly causal 57-dim torso+shorts HSV/Lab histograms from real `1080p` broadcast crops (zero neural training, zero future frames, zero ground-truth team labels) beats geometry-only `R5` on **`15/15` clips** (`+15.5 pp` F1, `+17.6 pp` correct recall, `-0.36 nats` NLL) and beats `R1` on F1 while slashing false matches **`5.3×` (`39.0% → 7.3%`)**.
-- **Level B → Level C boundary:** SoccerNet GSR supplies annotated `bbox_image` and calibrated `bbox_pitch` and lacks off-screen ground truth; real deployment still needs live detection, live homography calibration + uncertainty, and stronger visual Re-ID / jersey recognition to close the remaining gap to `80.3%+` F1.
+- **Honest Level B Precision/Coverage Trade-Offs (NOT universal improvements):**
+  - Across **all 58 real sequences (`774` real re-entries)**, geometry-only `R5` cuts false matches **`4.7×`** vs `R1` (`36.3% → 7.8%`, precision `58.2% → 79.3%`), **but has lower aggregate F1 (`52.9%` vs `58.9%`)** because it abstains much more frequently (`49.3%` vs `4.0%`) when geometry without kit/team cues is ambiguous.
+  - The **15 appearance sequences (`343` real re-entries)** were **selected by highest re-entry count rather than randomly sampled**, so these numbers do not claim generalization to every broadcast clip. At default `appearance_beta = 10, tau = 0.65`, causal torso+shorts RGB crops raise F1 (`43.5% → 59.0%`, `15/15` clips) **while increasing false re-entry rate from `3.4% → 7.3%`** (a precision/coverage trade-off, not a free lunch; see Section 6.5 for 3-fold grouped sequence-level CV showing that NLL-calibrated `beta = 4.0, tau = 0.65` gains `+5.1 pp` F1 and `-0.133 nats` with zero false-rate increase!).
+- **Level B → Level C boundary:** SoccerNet GSR supplies annotated `bbox_image` and ground-truth calibrated `bbox_pitch` (never GoalX live detection or live homography) and lacks hidden off-screen ground truth; real deployment still requires live detection, live homography calibration + uncertainty, shot-cut gating, and stronger visual Re-ID / jersey recognition.
 
 ---
 
@@ -219,6 +222,107 @@ Data-driven pitch animation (`reports/visualizations/week6/videos/`, local Git-i
 # 3. Run Level B real SoccerNet GSR broadcast benchmark (58 clips + 15 real 1080p RGB crop clips)
 .\.venv312\Scripts\python.exe research/real_data/evaluation/week6_level_b_soccernet.py
 
-# 4. Generate Week 6 visual showcase (6 PNG/SVG + 1 MP4/GIF + offline HTML + manifest + ZIP)
+# 4. Run Week 6.1 scientific closure audit (temporal alignment, full-dist NLL/Brier, BP telemetry, score ablations, Level B 3-fold CV)
+.\.venv312\Scripts\python.exe research/real_data/evaluation/week6_1_closure_audit.py
+
+# 5. Generate Week 6 visual showcase (6 PNG/SVG + 1 MP4/GIF + offline HTML + manifest + ZIP)
 .\.venv312\Scripts\python.exe research/real_data/visualisation/build_week6_showcase.py
 ```
+
+---
+
+## 6. Week 6.1 Scientific Closure Audit
+
+This focused closure audit (`research/real_data/evaluation/week6_1_closure_audit.py`, authoritative output `data/external/normalized/week6_outputs/week6_1_closure_audit_results.json`) audits six methodological integrity questions on Week 6 without modifying any locked Week 0–6 historical benchmark outputs.
+
+### 6.1 Audit 1 & 2 — Temporal Alignment of the Dormant Camera Filter & Full-Distribution Confidence Accounting
+
+**Temporal alignment defect identified and corrected:** Original Week 6 predicted the dormant prior at re-entry time `t`, filtered it with `prev_est_cam` from `t_prev = t - 0.2 s`, and added `one_step_prop_var_m2 = 0.36 m²` on top of variance already propagated to `t` (both a 0.2 s timestamp mismatch and one-step B2 process-variance double-counting). Week 6.1 replaces this with `predict_dormant_for_reentry()` in `identity/dormant_state.py`:
+1. Predict dormant `B2`/`B5` prior at `t_prev` using ONLY active teammates observed at `t_prev` (`prev_active_xy`).
+2. Apply Week 5's non-recursive negative-observation likelihood using `prev_est_camera` at `t_prev` (exact timestamp alignment, zero future camera peek).
+3. Propagate forward `t_prev → t` via exact incremental damped-CV displacement and exact incremental B2 variance `var_B2(age_t) - var_B2(age_prev)` (reproducing `B2(t)` to `< 1e-12` when `strength = 0`, zero double-counting).
+
+**Top-5 truncation defect identified and corrected:** Original Week 6 stored only `top_candidates[:5]` on `AssociationDecisionRecord`, causing `metrics.py` to clip true dormant candidates ranked below 5th place to `1e-6` (`-log(1e-6) = 13.82 nats`) and omit tail mass from Brier. Week 6.1 retains the complete candidate distribution `all_candidate_probs` + `unknown_prob` (`max_prob_sum_err = 0.0`) and computes exact entity-grouped multi-class Brier and full-distribution NLL.
+
+#### Full 10-Match Comparison (Week 6.1 Aligned + Full-Distribution vs. Legacy Alignment Diagnostic)
+
+| Split & Variant (`ulp = -3.5, τ = 0.40`, 5% Noisy Team) | Correct ↑ | False ↓ | Precision ↑ | F1 ↑ | Full-Dist NLL ↓ | Full-Dist Brier ↓ | ECE ↓ | DS `B5+NE` MDE ↓ |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| **DFL (`7`m):** `R5_w6_1_aligned_full_dist` *(corrected)* | `88.37%` | **`4.85%`** | **`94.74%`** | `91.44%` | **`0.5487`** | `0.1373` | `0.0208` | `4.065 m` |
+| **DFL (`7`m):** `R5_legacy_w6_alignment_diag` *(old align, full dist)* | `88.64%` | `5.00%` | `94.61%` | `91.53%` | `0.5511` | `0.1366` | `0.0197` | `4.062 m` |
+| **DFL (`7`m):** `R4_w6_1_aligned_full_dist` | `88.04%` | `4.74%` | `94.83%` | `91.30%` | `0.5205` | `0.1402` | `0.0243` | `4.071 m` |
+| **Metrica (`3`m ZS):** `R5_w6_1_aligned_full_dist` *(corrected)* | **`91.55%`** | **`4.30%`** | **`95.46%`** | **`93.46%`** | **`0.4453`** | **`0.1085`** | `0.0193` | **`3.566 m`** |
+| **Metrica (`3`m ZS):** `R5_legacy_w6_alignment_diag` *(old align, full dist)* | `91.45%` | `4.57%` | `95.18%` | `93.28%` | `0.4532` | `0.1106` | `0.0164` | `3.575 m` |
+| **Metrica (`3`m ZS):** `R4_w6_1_aligned_full_dist` | `91.08%` | `4.16%` | `95.58%` | `93.27%` | `0.4376` | `0.1119` | `0.0226` | `3.569 m` |
+
+- **Quantified top-5 truncation bias:**
+  - **DFL (`7`m):** `875` true re-entries ranked `> 5th`, inflating Week 6's reported `R5` NLL by **`+0.1225 nats`** (`0.674` locked top-5 → **`0.5487 nats`** true full-distribution; Brier shift `-0.0045`).
+  - **Metrica (`3`m):** `199` true re-entries ranked `> 5th`, inflating NLL by **`+0.0620 nats`** (`0.525` locked top-5 → **`0.4453 nats`** true full-distribution; Brier shift `-0.0032`).
+  - **Level B (`15` SoccerNet clips):** `8` true re-entries ranked `> 5th`, inflating `R5_visual_app` NLL by **`+0.1951 nats`** (`1.6873 → 1.4921 nats`).
+
+---
+
+### 6.2 Audit 3 — R5 Global Bipartite Marginal Telemetry & Constraint Validation
+
+Original Week 6's Sinkhorn fallback applied a final row normalization after column capping, violating the dormant-column capacity constraint $\sum_k P(I_j \mid T_k) \le 1$. Week 6.1 replaces it with log-domain **Williams & Lau (2014) bipartite partial-matching belief propagation** (`_williams_lau_bp_marginals`) for components $K_c > 6$, keeps ALL $M$ dormant edges without pruning for $K_c = 1$, and retains up to `10` edges/row for multi-tracklet components (`exact` 1-to-1 enumeration for $2 \le K_c \le 6$).
+
+#### Real 10-Match Bipartite Telemetry (`R5_w6_1_aligned_full_dist`)
+
+| Split | Total Rows (`K=1` Exact / `K=2..6` Exact / `K>6` BP) | Rows w/ `> 5` Viable Cands | Mean / Max Pruned Mass | Max Row-Sum Err | Max Col-Cap Violation |
+|---|---:|---:|---:|---:|---:|
+| **DFL (`7` matches)** | `71,872` (`48,161` / `10,571` / **`16`** = `0.027%`) | `53,564` (`74.5%`) | `0.00248` / `0.443` | **`5.7 × 10⁻¹³`** | **`0.0`** |
+| **Metrica (`3` matches)** | `31,855` (`21,673` / `4,588` / **`5`** = `0.019%`) | `19,950` (`62.6%`) | `0.00119` / `0.381` | **`5.2 × 10⁻¹³`** | **`0.0`** |
+
+- **Synthetic Exact vs. Williams-Lau BP vs. Legacy Sinkhorn (`25` trials per regime):**
+  - Legacy Sinkhorn violated dormant column capacity up to **`+0.166`** (`dense_5x4`, mean `+0.094`) and **`+0.083`** (`large_competing_10x7`, mean `+0.051`), with `0.102` mean error vs exact on `sparse_4x4`.
+  - Williams-Lau BP achieved **`0.0`** column-capacity violation and `< 3.3 × 10⁻¹⁶` row-sum error on **every trial**, with `0.019` mean error vs exact on `sparse_4x4` (`100%` MAP argmax agreement), `0.016` on `dense_5x4` (`98.4%` MAP), and `0.051` on `dense_4x4` (`96.0%` MAP).
+- **Pruning sensitivity (`DFL-MAT-J03WMX`):** Sweeping `(Δ=8, max_e=5)` → `(Δ=14, max_e=10)` → `(Δ=22, max_e=15)` keeps F1 virtually invariant (`92.64% → 92.69% → 92.69%`) while reducing mean pruned mass `20×` (`0.00414 → 0.00103 → 0.00021`) and reducing NLL (`0.5197 → 0.4921 → 0.4817 nats`). Components with edge pruning or BP ($K_c > 6$) are explicitly labeled approximate, never exact.
+
+---
+
+### 6.3 Audit 4 — Association-Score Structure & Component Ablation
+
+`_score_candidate_loglik()` is explicitly classified as a **heuristic log-linear association score** (yielding empirically well-calibrated approximate posteriors after normalization), NOT a strictly factorized generative joint likelihood: the kinematic speed penalty shares displacement with the spatial Gaussian density, the age decay `-0.015 * dt` is a heuristic survival weight, and Level B cosine appearance is a heuristic log-odds term.
+
+| Score Variant (`R5_w6_1`) | `J03WMX` F1 / False / NLL / Brier / ECE / DS MDE | `Metrica 3m ZS` F1 / False / NLL / Brier / ECE / DS MDE |
+|---|---|---|
+| **`full_heuristic_score`** | `92.69% / 4.83% / 0.4921 / 0.1190 / 0.0135 / 3.861 m` | `93.46% / 4.30% / 0.4453 / 0.1085 / 0.0193 / 3.566 m` |
+| `no_kinematic_speed_penalty` | `92.56% / 5.05% / 0.5107 / 0.1208 / 0.0117 / 3.873 m` | `93.32% / 4.34% / 0.4506 / 0.1096 / 0.0187 / 3.565 m` |
+| `no_age_hazard_penalty` | `91.71% / 4.50% / 0.5038 / 0.1321 / 0.0304 / 3.882 m` | `92.75% / 4.09% / 0.4455 / 0.1178 / 0.0362 / 3.584 m` |
+| `pure_spatial_plus_team` | `91.73% / 4.52% / 0.5037 / 0.1319 / 0.0296 / 3.887 m` | `92.63% / 4.16% / 0.4519 / 0.1192 / 0.0362 / 3.584 m` |
+
+- Removing the kinematic speed penalty causes negligible F1 change (`-0.13 pp`) and slightly improves ECE (`0.0135 → 0.0117`), confirming mild motion double-counting while the hard speed tail gate saves `-0.005 to -0.019 nats` on rare teleport tails.
+- Removing the age hazard penalty noticeably degrades calibration (`ECE` nearly doubles `0.019 → 0.036` on Metrica!) and drops F1 by `-0.7 to -1.0 pp`, confirming that explicit absence-duration hazard weighting is necessary to prevent very old wide dormant tracks from dominating fresh exits.
+
+---
+
+### 6.4 Audit 5 — Controlled Metamorphic Permutation Invariance
+
+Added `test_controlled_metamorphic_permutation_invariance_many_entities` (`12` entities, `6` per team, simultaneous `K = 3` and `K = 4` re-entries, fixed realization & seed, permuted persistent entity labels & column ordering), asserting bit-for-bit identical per-event decisions, assigned probabilities, unknown probabilities (`< 1e-10`), F1, NLL, and Brier (`< 1e-12`).
+
+---
+
+### 6.5 Audit 6 — Level B Real Broadcast 3-Fold Grouped Sequence-Level Cross-Validation
+
+Splitting the 15 re-entry-rich SoccerNet GSR clips (selected by re-entry count, NOT randomly sampled) into **3 disjoint 5-clip folds** (`0` sequence overlap between training and held-out validation) and evaluating under full-distribution scoring exposes the exact appearance-weight vs. abstention trade-off:
+
+| Level B Top-15 Held-Out Variant (Zero GT Team Labels, Annotated Boxes & Pitch Coords) | Correct ↑ | False ↓ | Abstained | Precision ↑ | F1 ↑ | Full-Dist NLL ↓ | Brier ↓ | ECE ↓ |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `R5_geom` *(geometry-only, full dist)* | `29.7%` | `3.1%` | `67.2%` | **`91.5%`** | `42.5%` | `1.4926` | `0.5319` | `0.096` |
+| `R5_visual_app` *(default `β=10, τ=0.65`, full dist)* | `46.7%` | `7.0%` | `46.3%` | `85.5%` | `57.8%` | `1.4913` | `0.4460` | `0.115` |
+| **`3-Fold CV (selected by train NLL, τ=0.65 → β=4.0, 3/3 folds)`** | `33.9%` | **`3.0%`** | `63.1%` | `89.5%` | `47.6%` | **`1.3596`** | `0.4874` | **`0.094`** |
+| `3-Fold CV (selected by train F1 → β=14.0, τ=0.45, 3/3 folds)` | **`65.3%`** | `19.7%` | `15.0%` | `74.6%` | **`69.2%`** | `1.9688` | `0.4369` | `0.177` |
+
+- Tuning by **train-only NLL** (`β = 4.0, τ = 0.65`, unanimous `3/3` folds) improves F1 (`+5.1 pp`), Brier (`-0.045`), AND full-distribution NLL (`-0.133 nats`) **with zero increase in false matches (`3.1% → 3.0%`)**!
+- Tuning by **train-only F1** (`β = 14.0, τ = 0.45`, unanimous `3/3` folds) pushes held-out F1 to `69.2%` strictly by accepting much higher false matches (`19.7%`) and miscalibrated overconfident NLL (`1.969 nats`).
+
+---
+
+### 6.6 Final Closure Decision — Direct Answers to All Six Questions
+
+1. **Is the dormant camera-filter propagation temporally consistent?** **Yes (now corrected and verified).** `predict_dormant_for_reentry()` predicts at `t_prev` using `t_prev` teammates, filters with `est_camera[t_prev]`, and propagates one exact incremental damped-CV step `t_prev → t` without double-counting B2 process variance or peeking at `est_camera[t]` (`test_reentry_temporal_alignment_no_double_counting_and_no_future_camera`).
+2. **Are the reported association confidence metrics based on the complete candidate distribution?** **Yes (now corrected and verified).** `all_candidate_probs` + `unknown_prob` conserve probability mass (`max_prob_sum_err = 0.0`), removing the `+0.123 / +0.062 / +0.195 nat` top-5 truncation bias (`test_confidence_scoring_accounts_for_true_identity_ranked_below_fifth`).
+3. **Does the R5 assignment approximation preserve its required mathematical constraints?** **Yes.** Replacing legacy Sinkhorn with log-domain Williams & Lau (2014) BP yields `max_row_sum_err <= 5.7 × 10⁻¹³` and `max_col_cap_violation = 0.0` across all `103,727` real Level A rows and `100/100` synthetic trials, with `99.97%` of real components solved by exact enumeration (`Kc <= 6`).
+4. **Are the association probabilities genuinely calibrated or only heuristic score-normalized quantities?** **Empirically well-calibrated heuristic log-linear posteriors, NOT a strictly factorized generative joint likelihood.** Level A held-out `ECE` is `0.019–0.021` (strong empirical calibration), while Audit 4 shows mild motion overlap between Gaussian density and speed gating and reliance on the heuristic age-decay term.
+5. **Does Level B establish appearance-based re-entry evidence under annotated-box conditions, without overclaiming live perception?** **Yes.** Grouped 3-fold sequence CV on 15 real 1080p SoccerNet GSR clips demonstrates real causal visual gains under annotated `bbox_image`/`bbox_pitch` (both calibrated `-0.133 nats` / `+5.1 pp` F1 at `3.0%` false rate and high-recall `69.2%` F1 at `19.7%` false rate), while explicitly noting non-random clip selection and zero live detection/homography.
+6. **Is GoalX ready to move toward Level C perception development?** **Yes — Week 6 is scientifically closed.** The full-pitch probabilistic state, negative-evidence filtering, and identity-continuity layers are now mathematically aligned, non-leaky, properly scored, and validated across DFL, Metrica, and SoccerNet GSR. The decisive remaining bottleneck is **Level C raw broadcast perception**: live player detection, image-derived pitch homography with calibrated uncertainty and shot-cut gating, and visual team clustering / Re-ID from raw broadcast pixels.

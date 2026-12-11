@@ -58,7 +58,14 @@ class AssociationConfig:
     soft_speed_limit_m_s: float = 10.5
     hard_speed_limit_m_s: float = 16.0
     min_spatial_var_m2: float = 1.5
-    one_step_prop_var_m2: float = 0.36      # (3.0 m/s * 0.2 s)^2
+    one_step_prop_var_m2: float = 0.36      # Legacy Week 6 diagnostic only (used iff legacy_week6_t_cam_alignment=True)
+    legacy_week6_t_cam_alignment: bool = False  # False = temporally aligned t_prev filter -> 1-step propagation
+    use_kinematic_speed_penalty: bool = True    # Audit 4 ablation toggle (motion double-counting check)
+    use_age_hazard_penalty: bool = True         # Audit 4 ablation toggle (heuristic age decay)
+    jpda_prune_delta_nats: float = 14.0         # Edge pruning threshold for multi-tracklet components
+    jpda_max_edges_per_row: int = 10            # Max edges/row in multi-tracklet components (K=1 uses ALL M edges!)
+    jpda_exact_max_k: int = 6                   # Exact joint 1-to-1 enumeration up to Kc <= 6; Williams-Lau BP for Kc > 6
+    jpda_bp_iters: int = 60                     # Williams-Lau (2014) bipartite partial-matching BP iterations
     max_dormant_age_s: float = 90.0
     b5_cfg: B5Config = B5Config()
     negev_cfg: NegativeEvidenceConfig = NegativeEvidenceConfig(p_det=0.92, strength=1.0)
@@ -126,7 +133,9 @@ class AssociationDecisionRecord:
     matched_parent_tracklet_id: str | None  # Most recent tracklet of the matched dormant ID
     assigned_prob: float                    # Posterior probability of matched dormant ID (or P(unk))
     unknown_prob: float                     # Posterior P(I_unknown | T_k, H_t)
-    top_candidates: list[tuple[int, str, float]]  # Up to top-5 [(identity_id, last_tracklet_id, prob)]
+    top_candidates: list[tuple[int, str, float]]  # Up to top-5 [(identity_id, last_tracklet_id, prob)] for compact logs
+    all_candidate_probs: list[tuple[int, str, float]]  # COMPLETE candidate marginal distribution (zero silent truncation!)
+    pruned_mass: float                      # Unnormalized softmax probability mass dropped by edge pruning (0.0 for K=1)
     best_candidate_identity_id: int | None
     best_candidate_parent_tracklet_id: str | None
     best_candidate_prob: float
@@ -164,6 +173,7 @@ class PeriodAssociationOutput:
     identity_to_tracklets: dict[int, list[str]]
     duplicate_assignments_same_frame: int
     downstream_spatial: list[DownstreamSpatialRecord]
+    jpda_diagnostics: dict[str, Any] = None  # Populated with Audit 3 marginal/pruning/constraint stats
 
 
 def _gaussian_logpdf_2d(y: np.ndarray, mu: np.ndarray, cov: np.ndarray, min_var: float) -> tuple[float, float]:
@@ -202,23 +212,28 @@ def _score_candidate_loglik(
     team_vocab: tuple[str, ...],
     cfg: AssociationConfig,
 ) -> tuple[float, float, float]:
-    """Compute unnormalized log-evidence l_{k,j}, Euclidean distance, and Mahalanobis distance."""
+    """Compute unnormalized heuristic log-linear association score l_{k,j}, Euclidean dist, and Mahalanobis dist.
+
+    NOTE (Week 6.1 Audit 4): Combining Gaussian spatial density with the kinematic speed penalty,
+    cosine appearance log-odds, and linear age decay yields a heuristic log-linear association score
+    (empirically calibrated via LOMO) rather than a strictly factorized generative joint likelihood.
+    """
     mu, cov = _select_pred_mean_cov(pred, cfg.spatial_prior)
     dist_m = float(np.linalg.norm(obs_xy - mu))
     ll_spatial, maha_sq = _gaussian_logpdf_2d(obs_xy, mu, cov, cfg.min_spatial_var_m2)
     maha = math.sqrt(maha_sq)
 
-    # Kinematic speed plausibility from last observed position
+    # Kinematic speed plausibility from last observed position (optional Audit 4 toggle)
     dt_s = max(pred.evidence_age_s, 0.2)
-    disp_last = float(np.linalg.norm(obs_xy - hyp.last_obs_xy))
-    v_req = disp_last / dt_s
-    if dt_s >= 0.8 and v_req > cfg.hard_speed_limit_m_s:
-        ll_kin = -40.0
-    elif v_req > cfg.soft_speed_limit_m_s:
-        excess = (v_req - cfg.soft_speed_limit_m_s) / 1.5
-        ll_kin = -0.5 * excess * excess
-    else:
-        ll_kin = 0.0
+    ll_kin = 0.0
+    if cfg.use_kinematic_speed_penalty:
+        disp_last = float(np.linalg.norm(obs_xy - hyp.last_obs_xy))
+        v_req = disp_last / dt_s
+        if dt_s >= 0.8 and v_req > cfg.hard_speed_limit_m_s:
+            ll_kin = -40.0
+        elif v_req > cfg.soft_speed_limit_m_s:
+            excess = (v_req - cfg.soft_speed_limit_m_s) / 1.5
+            ll_kin = -0.5 * excess * excess
 
     # Noisy probabilistic team compatibility (never a hard filter!)
     ll_team = 0.0
@@ -240,8 +255,8 @@ def _score_candidate_loglik(
                 cos_sim = float(np.clip(np.dot(v / vn, tmpl), -1.0, 1.0))
                 ll_app = cfg.appearance_beta * (cos_sim - cfg.appearance_neutral_cos)
 
-    # Mild temporal hazard decay (longer absences have slightly lower prior re-entry probability per step)
-    ll_age = -0.015 * min(dt_s, 60.0)
+    # Mild temporal hazard decay (optional Audit 4 toggle)
+    ll_age = (-0.015 * min(dt_s, 60.0)) if cfg.use_age_hazard_penalty else 0.0
     return ll_spatial + ll_kin + ll_team + ll_app + ll_age, dist_m, maha
 
 
@@ -259,42 +274,166 @@ def _unknown_loglik(
     return cfg.unknown_log_prior + ll_bg + ll_team_bg
 
 
+def _logsumexp_arr(vals: np.ndarray) -> float:
+    m = float(np.max(vals))
+    if not math.isfinite(m):
+        return -float("inf")
+    return m + math.log(float(np.sum(np.exp(vals - m))))
+
+
+def _williams_lau_bp_marginals(
+    ll_sub: np.ndarray,
+    unk_sub: np.ndarray,
+    *,
+    n_iters: int = 60,
+    tol: float = 1e-10,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Williams & Lau (2014) log-domain belief propagation for bipartite partial 1-to-1 matchings.
+
+    Guarantees at convergence:
+    - Every tracklet row sums to 1.0 (`sum_j P[k,j] + P_unk[k] == 1.0` to `< 1e-12`).
+    - Every dormant column sums to `<= 1.0` (`sum_k P[k,j] < 1.0` to `< 1e-9`).
+    - Exact on trees and K=1 components; tight Bethe-permanent approximation on loopy graphs.
+    """
+    kc, mc = ll_sub.shape
+    if kc == 0:
+        return np.zeros((0, mc), dtype=np.float64), np.zeros(0, dtype=np.float64)
+    if mc == 0:
+        return np.zeros((kc, 0), dtype=np.float64), np.ones(kc, dtype=np.float64)
+
+    # Log odds relative to tracklet k being I_unknown: log_A[k, j] = ll_sub[k, j] - unk_sub[k]
+    log_a = ll_sub - unk_sub[:, None]
+    valid = np.isfinite(log_a) & (log_a > -1e5)
+
+    # Messages: log_nu[j, k] <= 0 (dormant j -> tracklet k), initialized to 0.0 (nu = 1.0)
+    log_nu = np.zeros((mc, kc), dtype=np.float64)
+    log_mu = np.full((kc, mc), -float("inf"), dtype=np.float64)
+
+    for _ in range(n_iters):
+        # Tracklet -> dormant messages: log_mu[k, j] = log_a[k, j] - log(1 + sum_{j'!=j} exp(log_a[k,j'] + log_nu[j',k]))
+        for k in range(kc):
+            v_cols = np.flatnonzero(valid[k])
+            if len(v_cols) == 0:
+                continue
+            terms = log_a[k, v_cols] + log_nu[v_cols, k]
+            # Total log-denom including 0.0 (= log 1.0 for I_unknown)
+            for idx_local, j in enumerate(v_cols):
+                if len(v_cols) == 1:
+                    denom = 0.0
+                else:
+                    others = np.delete(terms, idx_local)
+                    denom = _logsumexp_arr(np.concatenate(([0.0], others)))
+                log_mu[k, j] = float(log_a[k, j] - denom)
+
+        # Dormant -> tracklet messages: log_nu_new[j, k] = -log(1 + sum_{k'!=k} exp(log_mu[k', j]))
+        max_delta = 0.0
+        for j in range(mc):
+            v_rows = np.flatnonzero(valid[:, j])
+            if len(v_rows) <= 1:
+                continue
+            m_terms = log_mu[v_rows, j]
+            for idx_local, k in enumerate(v_rows):
+                others = np.delete(m_terms, idx_local)
+                new_val = -_logsumexp_arr(np.concatenate(([0.0], others)))
+                # Mild damping (0.7) ensures rapid monotone convergence even on dense symmetric loops
+                blended = 0.7 * new_val + 0.3 * log_nu[j, k]
+                d = abs(blended - log_nu[j, k])
+                if d > max_delta:
+                    max_delta = d
+                log_nu[j, k] = blended
+        if max_delta < tol:
+            break
+
+    # Final marginals from converged messages
+    marg_match = np.zeros((kc, mc), dtype=np.float64)
+    marg_unk = np.zeros(kc, dtype=np.float64)
+    for k in range(kc):
+        v_cols = np.flatnonzero(valid[k])
+        if len(v_cols) == 0:
+            marg_unk[k] = 1.0
+            continue
+        scores = np.concatenate(([0.0], log_a[k, v_cols] + log_nu[v_cols, k]))
+        mx = float(np.max(scores))
+        ex = np.exp(scores - mx)
+        z = float(np.sum(ex))
+        marg_unk[k] = float(ex[0] / z)
+        marg_match[k, v_cols] = ex[1:] / z
+
+    return marg_match, marg_unk
+
+
 def _compute_jpda_bipartite_marginals(
     ll_matrix: np.ndarray,
     unk_ll: np.ndarray,
-) -> tuple[np.ndarray, np.ndarray]:
-    """Compute exact (for components K<=6) or Sinkhorn bipartite marginal probabilities.
+    *,
+    prune_delta_nats: float = 14.0,
+    max_edges_per_row: int = 10,
+    exact_max_k: int = 6,
+    bp_iters: int = 60,
+    return_diagnostics: bool = False,
+) -> tuple[np.ndarray, np.ndarray] | tuple[np.ndarray, np.ndarray, dict[str, Any]]:
+    """Compute bipartite 1-to-1 marginal probabilities: exact for K=1 (all M edges) & Kc<=exact_max_k,
+    Williams-Lau (2014) log-domain belief propagation for Kc > exact_max_k.
 
-    Args:
-        ll_matrix: (K, M) log-likelihoods of matching tracklet k to dormant identity j.
-        unk_ll: (K,) log-likelihood of tracklet k being I_unknown.
-
-    Returns:
-        marg_match: (K, M) marginal probabilities P(I_j | T_k, H_t)
-        marg_unk: (K,) marginal probabilities P(I_unknown | T_k, H_t)
+    Guarantees:
+    - Every row sums to 1.0 (`sum_j P[k,j] + P_unk[k] == 1.0`).
+    - Every dormant column sums to `<= 1.0` (`sum_k P[k,j] <= 1.0`).
+    - Note: Multi-tracklet components with pruned edges or BP (`Kc > exact_max_k`) are approximate
+      and explicitly counted in `diagnostics` (never mislabeled as globally exact).
     """
     k_n, m_n = ll_matrix.shape
     marg_match = np.zeros((k_n, m_n), dtype=np.float64)
     marg_unk = np.zeros(k_n, dtype=np.float64)
+    pruned_mass_per_row = np.zeros(k_n, dtype=np.float64)
+    diag: dict[str, Any] = {
+        "n_rows": int(k_n),
+        "n_rows_gt5_viable": 0,
+        "pruned_mass_per_row": pruned_mass_per_row,
+        "pruned_mass_total": 0.0,
+        "component_sizes": [],
+        "n_single_exact": 0,
+        "n_multi_exact": 0,
+        "n_bp_approx": 0,
+        "max_row_sum_err": 0.0,
+        "max_col_cap_violation": 0.0,
+    }
 
     if k_n == 0:
-        return marg_match, marg_unk
+        return (marg_match, marg_unk, diag) if return_diagnostics else (marg_match, marg_unk)
     if m_n == 0:
         marg_unk[:] = 1.0
-        return marg_match, marg_unk
+        return (marg_match, marg_unk, diag) if return_diagnostics else (marg_match, marg_unk)
 
-    # Prune negligible edges (> 14 nats below each row's best option) to decompose into independent components
+    # Identify viable edges per row and measure how many rows have > 5 viable candidates
     row_max = np.maximum(np.max(ll_matrix, axis=1), unk_ll)
     active_edges: list[list[int]] = []
     for k in range(k_n):
-        cands = [j for j in range(m_n) if ll_matrix[k, j] >= row_max[k] - 14.0]
-        # Keep top 5 candidates per tracklet for tractability
-        if len(cands) > 5:
-            cands.sort(key=lambda j: -float(ll_matrix[k, j]))
-            cands = cands[:5]
-        active_edges.append(cands)
+        viable = [j for j in range(m_n) if ll_matrix[k, j] >= row_max[k] - prune_delta_nats]
+        if len(viable) > 5:
+            diag["n_rows_gt5_viable"] += 1
+        if k_n == 1:
+            # Single tracklet: keep ALL M candidates (zero pruning mass loss!)
+            active_edges.append(list(range(m_n)))
+        else:
+            if len(viable) > max_edges_per_row:
+                viable.sort(key=lambda j: -float(ll_matrix[k, j]))
+                kept = viable[:max_edges_per_row]
+            else:
+                kept = viable
+            active_edges.append(kept)
 
-    # Connected components over tracklets sharing any candidate dormant identity
+            # Compute exact independent-row softmax mass outside `kept` for pruning transparency
+            kept_set = set(kept)
+            full_scores = np.concatenate(([float(unk_ll[k])], ll_matrix[k]))
+            mx = float(np.max(full_scores))
+            ex = np.exp(full_scores - mx)
+            z_full = float(np.sum(ex))
+            dropped_ex = sum(float(ex[j + 1]) for j in range(m_n) if j not in kept_set)
+            pruned_mass_per_row[k] = dropped_ex / max(z_full, 1e-12)
+
+    diag["pruned_mass_total"] = float(np.sum(pruned_mass_per_row))
+
+    # Connected components over tracklets sharing any active dormant candidate
     visited = [False] * k_n
     for start_k in range(k_n):
         if visited[start_k]:
@@ -313,21 +452,23 @@ def _compute_jpda_bipartite_marginals(
                     visited[nxt] = True
                     queue.append(nxt)
 
+        diag["component_sizes"].append(len(comp_k))
+
         if len(comp_k) == 1:
+            # Isolated single tracklet -> compute EXACT softmax over ALL M candidates (zero pruning!)
             k = comp_k[0]
-            cands = active_edges[k]
-            scores = [float(unk_ll[k])] + [float(ll_matrix[k, j]) for j in cands]
-            mx = max(scores)
-            ex = np.exp(np.array(scores, dtype=np.float64) - mx)
+            pruned_mass_per_row[k] = 0.0
+            scores = np.concatenate(([float(unk_ll[k])], ll_matrix[k]))
+            mx = float(np.max(scores))
+            ex = np.exp(scores - mx)
             z = float(np.sum(ex))
             marg_unk[k] = float(ex[0] / z)
-            for idx, j in enumerate(cands):
-                marg_match[k, j] = float(ex[idx + 1] / z)
-        elif len(comp_k) <= 6:
-            # Exact enumeration of valid 1-to-1 joint matchings within connected component!
+            marg_match[k, :] = ex[1:] / z
+            diag["n_single_exact"] += 1
+        elif len(comp_k) <= exact_max_k:
+            # Exact enumeration of valid 1-to-1 joint matchings within connected component (over active_edges)
             comp_k.sort()
             kc = len(comp_k)
-            # Shift each row by its row_max for numerical stability (cancels in ratio!)
             row_shifts = [float(row_max[k]) for k in comp_k]
             opts_per_row: list[list[tuple[int, float]]] = []
             for local_i, k in enumerate(comp_k):
@@ -337,7 +478,6 @@ def _compute_jpda_bipartite_marginals(
                     row_opts.append((j, float(ll_matrix[k, j]) - sh))
                 opts_per_row.append(row_opts)
 
-            # Accumulate log-weights in linear space safely (max sum <= 0 because of row_shifts!)
             total_w = 0.0
             unk_acc = np.zeros(kc, dtype=np.float64)
             match_acc: list[dict[int, float]] = [{} for _ in range(kc)]
@@ -375,36 +515,34 @@ def _compute_jpda_bipartite_marginals(
                     marg_unk[k] = float(unk_acc[li] / total_w)
                     for j, wv in match_acc[li].items():
                         marg_match[k, j] = float(wv / total_w)
+            diag["n_multi_exact"] += 1
         else:
-            # Sinkhorn-Knopp doubly-stochastic approximation on (Kc x (Mc + Kc)) for rare large components
+            # Williams & Lau (2014) log-domain bipartite BP: guarantees row sum == 1.0 AND col sum <= 1.0!
             comp_k.sort()
             comp_j = sorted({j for k in comp_k for j in active_edges[k]})
             kc = len(comp_k)
             mc = len(comp_j)
             j_to_col = {j: idx for idx, j in enumerate(comp_j)}
-            mat = np.zeros((kc, mc + kc), dtype=np.float64)
+            ll_sub = np.full((kc, mc), -float("inf"), dtype=np.float64)
+            unk_sub = np.array([float(unk_ll[k]) for k in comp_k], dtype=np.float64)
             for li, k in enumerate(comp_k):
-                sh = float(row_max[k])
-                mat[li, mc + li] = math.exp(max(float(unk_ll[k]) - sh, -700.0))
                 for j in active_edges[k]:
-                    mat[li, j_to_col[j]] = math.exp(max(float(ll_matrix[k, j]) - sh, -700.0))
-            for _ in range(25):
-                # Normalize rows to sum to 1
-                rs = np.sum(mat, axis=1, keepdims=True)
-                mat = mat / np.maximum(rs, 1e-12)
-                # Cap each dormant column sum <= 1 (representing 1-to-1 mutual exclusion!)
-                cs = np.sum(mat[:, :mc], axis=0)
-                over = cs > 1.0
-                if np.any(over):
-                    mat[:, :mc][:, over] /= cs[over][None, :]
-            rs = np.sum(mat, axis=1, keepdims=True)
-            mat = mat / np.maximum(rs, 1e-12)
+                    ll_sub[li, j_to_col[j]] = float(ll_matrix[k, j])
+            sub_m, sub_u = _williams_lau_bp_marginals(ll_sub, unk_sub, n_iters=bp_iters)
             for li, k in enumerate(comp_k):
-                marg_unk[k] = float(mat[li, mc + li])
+                marg_unk[k] = float(sub_u[li])
                 for j in comp_j:
-                    marg_match[k, j] = float(mat[li, j_to_col[j]])
+                    marg_match[k, j] = float(sub_m[li, j_to_col[j]])
+            diag["n_bp_approx"] += 1
 
-    return marg_match, marg_unk
+    # Recompute exact total pruned mass (after single-tracklet components zeroed their pruned_mass)
+    diag["pruned_mass_total"] = float(np.sum(pruned_mass_per_row))
+    row_sums = np.sum(marg_match, axis=1) + marg_unk
+    col_sums = np.sum(marg_match, axis=0)
+    diag["max_row_sum_err"] = float(np.max(np.abs(row_sums - 1.0)))
+    diag["max_col_cap_violation"] = float(np.max(np.maximum(0.0, col_sums - 1.0)))
+
+    return (marg_match, marg_unk, diag) if return_diagnostics else (marg_match, marg_unk)
 
 
 def run_online_association_period(
@@ -431,6 +569,23 @@ def run_online_association_period(
     downstream_spatial: list[DownstreamSpatialRecord] = []
     duplicate_assignments_same_frame = 0
     prev_est_cam = None
+    prev_timestamp_s: float | None = None
+    prev_active_ids: list[int] = []
+    prev_active_xy: dict[int, np.ndarray] = {}
+
+    jpda_agg: dict[str, Any] = {
+        "n_events_total": 0,
+        "n_rows_total": 0,
+        "n_rows_gt5_viable": 0,
+        "pruned_mass_sum": 0.0,
+        "max_pruned_mass_row": 0.0,
+        "component_size_hist": {},
+        "n_single_exact": 0,
+        "n_multi_exact": 0,
+        "n_bp_approx": 0,
+        "max_row_sum_err": 0.0,
+        "max_col_cap_violation": 0.0,
+    }
 
     for frame in stream.frames:
         t_idx = frame.frame_index
@@ -511,6 +666,8 @@ def run_online_association_period(
                             assigned_prob=1.0,
                             unknown_prob=1.0,
                             top_candidates=[],
+                            all_candidate_probs=[],
+                            pruned_mass=0.0,
                             best_candidate_identity_id=None,
                             best_candidate_parent_tracklet_id=None,
                             best_candidate_prob=0.0,
@@ -519,16 +676,31 @@ def run_online_association_period(
                         )
                     )
             else:
-                # Predict dormant distributions causally (using prev_est_cam for B5_neg_ev at t-dt + 1-step diffusion!)
-                preds = mgr.predict_dormant_batch(
-                    dormant_ids=dormant_ids,
-                    timestamp_s=ts,
-                    active_ids=active_ids_now,
-                    est_camera=prev_est_cam if cfg.spatial_prior == "b5_negev" else None,
-                    use_b5=(cfg.spatial_prior in ("b5", "b5_negev")),
-                    use_neg_ev=(cfg.spatial_prior == "b5_negev"),
-                    one_step_prop_var_m2=cfg.one_step_prop_var_m2,
-                )
+                # Predict dormant distributions causally:
+                # Default (Week 6.1): exact temporal alignment t_prev -> filter with prev_est_cam -> 1-step propagation to t.
+                # Optional legacy diagnostic (`legacy_week6_t_cam_alignment=True`): reproduces original Week 6 behavior.
+                if cfg.legacy_week6_t_cam_alignment:
+                    preds = mgr.predict_dormant_batch(
+                        dormant_ids=dormant_ids,
+                        timestamp_s=ts,
+                        active_ids=active_ids_now,
+                        est_camera=prev_est_cam if cfg.spatial_prior == "b5_negev" else None,
+                        use_b5=(cfg.spatial_prior in ("b5", "b5_negev")),
+                        use_neg_ev=(cfg.spatial_prior == "b5_negev"),
+                        one_step_prop_var_m2=cfg.one_step_prop_var_m2,
+                    )
+                else:
+                    preds = mgr.predict_dormant_for_reentry(
+                        dormant_ids=dormant_ids,
+                        reentry_timestamp_s=ts,
+                        active_ids_now=active_ids_now,
+                        prev_timestamp_s=prev_timestamp_s,
+                        prev_active_ids=prev_active_ids,
+                        prev_active_xy=prev_active_xy,
+                        prev_est_camera=prev_est_cam if cfg.spatial_prior == "b5_negev" else None,
+                        use_b5=(cfg.spatial_prior in ("b5", "b5_negev")),
+                        use_neg_ev=(cfg.spatial_prior == "b5_negev"),
+                    )
 
                 # Build score matrices (K x M)
                 ll_mat = np.full((k_n, m_n), -1e6, dtype=np.float64)
@@ -564,10 +736,35 @@ def run_online_association_period(
                 chosen_dormant_col: list[int | None] = [None] * k_n
                 marg_match = np.zeros((k_n, m_n), dtype=np.float64)
                 marg_unk = np.zeros(k_n, dtype=np.float64)
+                pruned_mass_rows = np.zeros(k_n, dtype=np.float64)
 
                 if cfg.mode == "R5":
                     # Global 1-to-1 MAP assignment via Hungarian on (K x (M + K)) + JPDA bipartite marginals
-                    marg_match, marg_unk = _compute_jpda_bipartite_marginals(ll_mat, unk_ll)
+                    marg_match, marg_unk, jdiag = _compute_jpda_bipartite_marginals(
+                        ll_mat,
+                        unk_ll,
+                        prune_delta_nats=cfg.jpda_prune_delta_nats,
+                        max_edges_per_row=cfg.jpda_max_edges_per_row,
+                        exact_max_k=cfg.jpda_exact_max_k,
+                        bp_iters=cfg.jpda_bp_iters,
+                        return_diagnostics=True,
+                    )
+                    pruned_mass_rows = jdiag["pruned_mass_per_row"]
+                    jpda_agg["n_events_total"] += 1
+                    jpda_agg["n_rows_total"] += jdiag["n_rows"]
+                    jpda_agg["n_rows_gt5_viable"] += jdiag["n_rows_gt5_viable"]
+                    jpda_agg["pruned_mass_sum"] += jdiag["pruned_mass_total"]
+                    if len(pruned_mass_rows) > 0:
+                        jpda_agg["max_pruned_mass_row"] = max(jpda_agg["max_pruned_mass_row"], float(np.max(pruned_mass_rows)))
+                    for cs in jdiag["component_sizes"]:
+                        ck = str(int(cs))
+                        jpda_agg["component_size_hist"][ck] = jpda_agg["component_size_hist"].get(ck, 0) + 1
+                    jpda_agg["n_single_exact"] += jdiag["n_single_exact"]
+                    jpda_agg["n_multi_exact"] += jdiag["n_multi_exact"]
+                    jpda_agg["n_bp_approx"] += jdiag["n_bp_approx"]
+                    jpda_agg["max_row_sum_err"] = max(jpda_agg["max_row_sum_err"], jdiag["max_row_sum_err"])
+                    jpda_agg["max_col_cap_violation"] = max(jpda_agg["max_col_cap_violation"], jdiag["max_col_cap_violation"])
+
                     cost = np.full((k_n, m_n + k_n), 1e9, dtype=np.float64)
                     cost[:, :m_n] = -ll_mat
                     for li in range(k_n):
@@ -668,16 +865,18 @@ def run_online_association_period(
                     app_k = apps[b_idx] if apps is not None else None
                     cj = chosen_dormant_col[li]
 
-                    # Build top-5 candidate ranking from posterior probabilities
-                    order_c = np.argsort(-marg_match[li])[:5]
-                    top_cands: list[tuple[int, str, float]] = []
-                    for col_idx in order_c:
+                    # Build COMPLETE sorted candidate probability distribution (zero silent truncation!)
+                    order_all = np.argsort(-marg_match[li])
+                    all_cands: list[tuple[int, str, float]] = []
+                    for col_idx in order_all:
                         p_val = float(marg_match[li, col_idx])
-                        if p_val <= 1e-6:
+                        if p_val <= 0.0:
                             continue
                         did = dormant_ids[int(col_idx)]
                         last_trk = mgr.identities[did].associated_tracklets[-1]
-                        top_cands.append((did, last_trk, p_val))
+                        all_cands.append((did, last_trk, p_val))
+                    top_cands = [c for c in all_cands[:5] if c[2] > 1e-6]
+                    pmass = float(pruned_mass_rows[li])
 
                     best_col = int(np.argmax(marg_match[li]))
                     best_did = dormant_ids[best_col]
@@ -724,6 +923,8 @@ def run_online_association_period(
                                 assigned_prob=p_ass,
                                 unknown_prob=float(marg_unk[li]),
                                 top_candidates=top_cands,
+                                all_candidate_probs=all_cands,
+                                pruned_mass=pmass,
                                 best_candidate_identity_id=best_did,
                                 best_candidate_parent_tracklet_id=best_last_trk,
                                 best_candidate_prob=best_prob,
@@ -760,6 +961,8 @@ def run_online_association_period(
                                 assigned_prob=float(marg_unk[li]),
                                 unknown_prob=float(marg_unk[li]),
                                 top_candidates=top_cands,
+                                all_candidate_probs=all_cands,
+                                pruned_mass=pmass,
                                 best_candidate_identity_id=best_did,
                                 best_candidate_parent_tracklet_id=best_last_trk,
                                 best_candidate_prob=best_prob,
@@ -810,6 +1013,9 @@ def run_online_association_period(
                     )
 
         prev_est_cam = frame.est_camera
+        prev_timestamp_s = ts
+        prev_active_ids = list(active_ids_now)
+        prev_active_xy = {aid: mgr.identities[aid].last_obs_xy.copy() for aid in active_ids_now}
 
     id_to_trks = {iid: list(h.associated_tracklets) for iid, h in mgr.identities.items()}
     return PeriodAssociationOutput(
@@ -819,4 +1025,5 @@ def run_online_association_period(
         identity_to_tracklets=id_to_trks,
         duplicate_assignments_same_frame=duplicate_assignments_same_frame,
         downstream_spatial=downstream_spatial,
+        jpda_diagnostics=jpda_agg,
     )

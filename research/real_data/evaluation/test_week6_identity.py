@@ -11,10 +11,13 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from baselines.negative_evidence import NegativeEvidenceConfig
 from evaluation.data_loader import PeriodTrackingData
 from identity.association import (
     AssociationConfig,
     DEFAULT_ASSOCIATION_CONFIGS,
+    _compute_jpda_bipartite_marginals,
+    _williams_lau_bp_marginals,
     run_online_association_period,
 )
 from identity.dormant_state import OnlineIdentityStateManager
@@ -447,3 +450,254 @@ def test_false_reentry_cannot_inflate_recall():
     assert res["association"]["recall"] == 0.0
     assert res["association"]["precision"] == 0.0
     assert res["association"]["f1"] == 0.0
+
+
+def test_reentry_temporal_alignment_no_double_counting_and_no_future_camera():
+    """Audit 1: t_prev camera filter -> 1-step motion propagation must not double-count B2 variance or peek at camera[t]."""
+    cams_fids = np.arange(15, dtype=np.int64)
+    ts = cams_fids * 0.2
+    ball_xy = np.column_stack([np.linspace(40.0, 55.0, 15), np.full(15, 34.0)])
+    true_cams = simulate_camera_trajectory(
+        cams_fids, ts, ball_xy, np.ones(15, dtype=bool), DEFAULT_CAMERA_POLICIES["medium_broadcast"], seed=42
+    )
+    est_cams = simulate_estimated_camera_observations(true_cams, CAMERA_NOISE_PRESETS["realistic_primary"], seed=5001)
+
+    # 1. Zero-negative-evidence identity check: predict_dormant_for_reentry(strength=0, use_b5=False) == B2(t) bit-for-bit!
+    mgr0 = OnlineIdentityStateManager(
+        team_vocab=("T0", "T1"),
+        negev_cfg=NegativeEvidenceConfig(p_det=0.92, strength=0.0),
+    )
+    h0 = mgr0.create_identity(tracklet_id="TRK_1", frame_id=0, timestamp_s=0.0, xy=np.array([45.0, 34.0]), obs_team="T0", appearance_vec=None)
+    for k in range(1, 5):
+        h0.observe(
+            tracklet_id="TRK_1", frame_id=k, timestamp_s=k * 0.2,
+            xy=np.array([45.0 + 0.6 * k, 34.0 - 0.1 * k]), obs_team="T0",
+            team_vocab=("T0", "T1"), assumed_team_flip_prob=0.05, appearance_vec=None, b2_cfg=mgr0.b2_cfg,
+        )
+    mgr0.mark_missing_dormant(set(), 1.0)
+    # Consecutive missing observations from t=1.0..1.8 (t_prev=1.8), re-entry at t=2.0
+    pred_re = mgr0.predict_dormant_for_reentry(
+        dormant_ids=[h0.identity_id], reentry_timestamp_s=2.0, active_ids_now=[],
+        prev_timestamp_s=1.8, prev_active_ids=[], prev_active_xy={}, prev_est_camera=est_cams[9],
+        use_b5=False, use_neg_ev=True,
+    )[h0.identity_id]
+    # Zero double-counting: negev_mean & negev_cov with strength=0 MUST match B2(2.0) to 1e-12!
+    np.testing.assert_allclose(pred_re.negev_mean_xy, pred_re.b2_mean_xy, atol=1e-12)
+    np.testing.assert_allclose(pred_re.negev_cov_xy, pred_re.b2_cov_xy, atol=1e-12)
+
+    # 2. Active negative evidence at camera boundary: must depend ONLY on prev_est_camera (t_prev), NEVER camera[t]!
+    # Build two streams identical up to t=9, with est_camera[10] (re-entry frame) wildly mutated in stream B!
+    frames_a, frames_b = [], []
+    for k in range(5):
+        fr = AnonymousFrameObservation(
+            frame_index=k, frame_id=k, timestamp_s=k * 0.2, tracklet_ids=("TRK_INIT",),
+            positions_xy=np.array([[62.0 + 0.4 * k, 34.0]]), noisy_team_ids=("T0",),
+            appearance_vecs=None, est_camera=est_cams[k],
+        )
+        frames_a.append(fr)
+        frames_b.append(fr)
+    for k in range(5, 10):
+        fr = AnonymousFrameObservation(
+            frame_index=k, frame_id=k, timestamp_s=k * 0.2, tracklet_ids=(),
+            positions_xy=np.zeros((0, 2)), noisy_team_ids=(), appearance_vecs=None, est_camera=est_cams[k],
+        )
+        frames_a.append(fr)
+        frames_b.append(fr)
+    # Re-entry at frame 10 near right camera edge: stream B replaces est_camera[10] with est_camera[0]!
+    frames_a.append(AnonymousFrameObservation(10, 10, 2.0, ("TRK_RE",), np.array([[66.0, 34.0]]), ("T0",), None, est_cams[10]))
+    frames_b.append(AnonymousFrameObservation(10, 10, 2.0, ("TRK_RE",), np.array([[66.0, 34.0]]), ("T0",), None, est_cams[0]))
+
+    sa = FragmentedPeriodStream("level_a_synthetic_fragmentation", "syn", "SYN-ALN", 1, 105.0, 68.0, 5.0, ("T0", "T1"), "clean_team", frames_a)
+    sb = FragmentedPeriodStream("level_a_synthetic_fragmentation", "syn", "SYN-ALN", 1, 105.0, 68.0, 5.0, ("T0", "T1"), "clean_team", frames_b)
+    cfg = DEFAULT_ASSOCIATION_CONFIGS["R5_global_bipartite"]
+    oa = run_online_association_period(sa, cfg)
+    ob = run_online_association_period(sb, cfg)
+    da = [d for d in oa.decisions if d.tracklet_id == "TRK_RE"][0]
+    db = [d for d in ob.decisions if d.tracklet_id == "TRK_RE"][0]
+    assert da.assigned_prob == pytest.approx(db.assigned_prob, abs=1e-12)
+    assert da.unknown_prob == pytest.approx(db.unknown_prob, abs=1e-12)
+
+
+def test_confidence_scoring_accounts_for_true_identity_ranked_below_fifth():
+    """Audit 2: When true dormant identity ranks 7th (> 5th), full-distribution NLL and Brier must use exact p_true."""
+    from identity.fragmentation import FragmentationGroundTruth, TrackletBirthTruth
+
+    # 8 dormant same-team players spaced progressively farther from re-entry target (50, 34)
+    # Place true entity E_6 at 7th closest position so it ranks #7!
+    xs = [50.2, 50.8, 51.5, 52.3, 53.2, 54.2, 55.3, 58.0]
+    frames = []
+    for t in range(4):
+        frames.append(
+            AnonymousFrameObservation(
+                frame_index=t, frame_id=t, timestamp_s=t * 0.2,
+                tracklet_ids=tuple(f"TRK_D{i}" for i in range(8)),
+                positions_xy=np.column_stack([xs, np.full(8, 34.0)]),
+                noisy_team_ids=("T0",) * 8, appearance_vecs=None, est_camera=None,
+            )
+        )
+    for t in range(4, 14):
+        frames.append(AnonymousFrameObservation(t, t, t * 0.2, (), np.zeros((0, 2)), (), None, None))
+    # Re-entry at (50.0, 34.0) belonging to E_6 (the 7th closest dormant candidate!)
+    frames.append(AnonymousFrameObservation(14, 14, 2.8, ("TRK_RE6",), np.array([[50.0, 34.0]]), ("T0",), None, None))
+
+    stream = FragmentedPeriodStream("level_a_synthetic_fragmentation", "syn", "SYN-GT5", 1, 105.0, 68.0, 5.0, ("T0", "T1"), "clean_team", frames)
+    cfg = AssociationConfig(method_id="R5", mode="R5", spatial_prior="b2", use_team_cue=True, unknown_log_prior=-2.0, tau_accept=0.5)
+    out = run_online_association_period(stream, cfg)
+
+    dec_re = [d for d in out.decisions if d.tracklet_id == "TRK_RE6"][0]
+    assert len(dec_re.all_candidate_probs) == 8
+    assert dec_re.unknown_prob + sum(p for _, _, p in dec_re.all_candidate_probs) == pytest.approx(1.0, abs=1e-10)
+
+    # Extract true candidate probability directly from all_candidate_probs (rank 7!)
+    rank_and_p = [(rk, p) for rk, (_, trk, p) in enumerate(dec_re.all_candidate_probs, start=1) if trk == "TRK_D6"]
+    assert len(rank_and_p) == 1
+    rk_true, p_true = rank_and_p[0]
+    assert rk_true == 7
+    assert p_true > 1e-4  # non-trivial tail mass outside top-5!
+
+    # Build ground truth assigning TRK_RE6 -> E_6
+    truths = {}
+    t2e = {}
+    for i in range(8):
+        tid = f"TRK_D{i}"
+        t2e[tid] = f"E_{i}"
+        truths[tid] = TrackletBirthTruth(tid, 0, 0, 0.0, 3, 0.6, 4, f"E_{i}", "T0", "player", True, None, None, "initial_birth", "initial_birth", None, (xs[i], 34.0), None, 0, 0, 1.0, False)
+    t2e["TRK_RE6"] = "E_6"
+    truths["TRK_RE6"] = TrackletBirthTruth("TRK_RE6", 14, 14, 2.8, 14, 2.8, 1, "E_6", "T0", "player", False, "TRK_D6", 2.2, "(2,5]s", "camera_excluded_offscreen", 5.3, (50.0, 34.0), (xs[6], 34.0), 1, 1, 1.0, False)
+    truth = FragmentationGroundTruth("syn", "SYN-GT5", 1, t2e, truths, list(truths.keys()))
+
+    res = evaluate_association_period(out, truth)
+    assert res["confidence"]["n_true_ranked_gt5"] == 1
+    assert res["association"]["top5_recall"] == 0.0
+    assert res["confidence"]["max_prob_sum_err"] < 1e-7
+    # Verify exact full-distribution NLL & Brier (no silent 1e-6 top-5 truncation cliff!)
+    expected_nll = -np.log(p_true)
+    expected_brier = 1.0 - 2.0 * p_true + dec_re.unknown_prob ** 2 + sum(p ** 2 for _, _, p in dec_re.all_candidate_probs)
+    assert res["confidence"]["assoc_nll_nats"] == pytest.approx(expected_nll, abs=5e-4)
+    assert res["confidence"]["brier_score"] == pytest.approx(expected_brier, abs=5e-4)
+
+
+def test_r5_bipartite_marginals_satisfy_row_and_column_constraints_and_match_exact():
+    """Audit 3: Williams-Lau BP must satisfy row_sum==1 and col_sum<=1 on large components & closely match exact enum."""
+    rng = np.random.default_rng(6103)
+
+    # 1a. Sparse realistic 4x4 component (2 competing candidates per tracklet): BP closely matches exact
+    ll_sparse = np.full((4, 4), -25.0)
+    for r in range(4):
+        ll_sparse[r, r] = -3.0
+        ll_sparse[r, (r + 1) % 4] = -4.2
+    unk_sparse = np.full(4, -7.0)
+    m_ex_s, _, d_ex_s = _compute_jpda_bipartite_marginals(ll_sparse, unk_sparse, exact_max_k=6, return_diagnostics=True)
+    m_bp_s, u_bp_s = _williams_lau_bp_marginals(ll_sparse, unk_sparse, n_iters=80)
+    assert d_ex_s["max_row_sum_err"] < 1e-10
+    assert d_ex_s["max_col_cap_violation"] < 1e-10
+    assert float(np.max(np.abs(m_bp_s - m_ex_s))) < 0.04
+
+    # 1b. Dense complete 4x4 competing component: BP preserves exact constraints & MAP argmax
+    ll_small = rng.normal(-4.0, 2.2, size=(4, 4))
+    unk_small = np.full(4, -7.0)
+    m_ex, u_ex, d_ex = _compute_jpda_bipartite_marginals(
+        ll_small, unk_small, exact_max_k=6, return_diagnostics=True
+    )
+    m_bp, u_bp = _williams_lau_bp_marginals(ll_small, unk_small, n_iters=80)
+    assert d_ex["max_row_sum_err"] < 1e-10
+    assert d_ex["max_col_cap_violation"] < 1e-10
+    assert np.max(np.abs((np.sum(m_bp, axis=1) + u_bp) - 1.0)) < 1e-10
+    assert np.max(np.maximum(0.0, np.sum(m_bp, axis=0) - 1.0)) < 1e-9
+    assert np.array_equal(np.argmax(m_bp, axis=1), np.argmax(m_ex, axis=1))
+    assert float(np.mean(np.abs(m_bp - m_ex))) < 0.08
+
+    # 2. Large strongly competing 10x7 component (forces BP path Kc=10 > exact_max_k=6)
+    ll_big = rng.normal(-2.0, 1.5, size=(10, 7))
+    unk_big = np.full(10, -8.5)  # strong competition for only 7 dormant slots!
+    m_big, u_big, d_big = _compute_jpda_bipartite_marginals(
+        ll_big, unk_big, exact_max_k=6, max_edges_per_row=10, bp_iters=80, return_diagnostics=True
+    )
+    assert d_big["n_bp_approx"] == 1
+    assert d_big["max_row_sum_err"] < 1e-9
+    assert d_big["max_col_cap_violation"] < 1e-9
+    assert np.all(m_big >= 0.0) and np.all(u_big >= 0.0)
+
+
+def test_controlled_metamorphic_permutation_invariance_many_entities():
+    """Audit 5: Permuting 12 persistent source entities while preserving identical observations & anonymous ordering yields bit-for-bit identical decisions."""
+    rng = np.random.default_rng(6105)
+    n_frames, n_ent = 70, 12
+    fids = np.arange(n_frames, dtype=np.int64)
+    ts = fids * 0.2
+    pos = np.zeros((n_frames, n_ent, 2), dtype=np.float64)
+    starts = np.column_stack([rng.uniform(15.0, 90.0, n_ent), rng.uniform(8.0, 60.0, n_ent)])
+    vels = rng.uniform(-1.5, 1.5, size=(n_ent, 2))
+    for i in range(n_ent):
+        for t in range(n_frames):
+            pos[t, i] = starts[i] + vels[i] * ts[t] + rng.normal(0.0, 0.05, size=2)
+
+    obs_xy = pos.copy()
+    cats = np.full((n_frames, n_ent), VIS_VISIBLE_DETECTED, dtype=object)
+    # Simultaneous multi-player gaps (K=3 at frames 15..25, K=4 at frames 38..50)
+    obs_xy[15:26, [0, 3, 7], :] = np.nan
+    cats[15:26, [0, 3, 7]] = VIS_CAMERA_EXCLUDED
+    obs_xy[38:51, [1, 4, 8, 10], :] = np.nan
+    cats[38:51, [1, 4, 8, 10]] = VIS_CAMERA_EXCLUDED
+
+    ball_xy = np.column_stack([np.linspace(30.0, 75.0, n_frames), np.full(n_frames, 34.0)])
+    cams = simulate_camera_trajectory(fids, ts, ball_xy, np.ones(n_frames, dtype=bool), DEFAULT_CAMERA_POLICIES["medium_broadcast"], seed=42)
+    est_cams = simulate_estimated_camera_observations(cams, CAMERA_NOISE_PRESETS["realistic_primary"], seed=5001)
+
+    base_pdata = PeriodTrackingData(
+        dataset="syn", match_id="SYN-META", period=1, pitch_length_m=105.0, pitch_width_m=68.0,
+        source_fps=25.0, inference_fps=5.0, ball_frame_ids_full=fids, ball_timestamps_full=ts,
+        ball_xy_full=ball_xy, ball_observed_full=np.ones(n_frames, dtype=bool), sample_indices_in_full=fids,
+        frame_ids=fids, timestamps_s=ts,
+        entity_ids=[f"E_{i:02d}" for i in range(n_ent)],
+        entity_types=["goalkeeper" if i in (0, 6) else "player" for i in range(n_ent)],
+        team_ids=["HOME" if i < 6 else "AWAY" for i in range(n_ent)],
+        roles=[""] * n_ent, positions_xy=pos, gt_available=np.ones((n_frames, n_ent), dtype=bool),
+    )
+
+    # Build stream 1 from original ordering; build stream 2 by permuting persistent entity columns AND relabeling
+    # persistent entity IDs, while preserving the EXACT same anonymous frame observations (pure metamorphic test!)
+    stream1, truth1 = build_level_a_fragmented_period(base_pdata, obs_xy, cats, est_cams, seed=6105)
+
+    perm = [7, 2, 11, 0, 5, 9, 4, 1, 10, 6, 3, 8]
+    old_to_new_eid = {f"E_{old_i:02d}": f"PERM_ID_{new_pos:02d}" for new_pos, old_i in enumerate(perm)}
+
+    # Construct strictly equivalent truth under permuted persistent IDs using the EXACT same anonymous stream1
+    # AND also test fresh build_level_a_fragmented_period on permuted arrays!
+    pdata_perm = PeriodTrackingData(
+        dataset="syn", match_id="SYN-META", period=1, pitch_length_m=105.0, pitch_width_m=68.0,
+        source_fps=25.0, inference_fps=5.0, ball_frame_ids_full=fids, ball_timestamps_full=ts,
+        ball_xy_full=ball_xy, ball_observed_full=np.ones(n_frames, dtype=bool), sample_indices_in_full=fids,
+        frame_ids=fids, timestamps_s=ts,
+        entity_ids=[old_to_new_eid[base_pdata.entity_ids[k]] for k in perm],
+        entity_types=[base_pdata.entity_types[k] for k in perm],
+        team_ids=[base_pdata.team_ids[k] for k in perm],
+        roles=[""] * n_ent, positions_xy=pos[:, perm, :], gt_available=np.ones((n_frames, n_ent), dtype=bool),
+    )
+    stream2, truth2 = build_level_a_fragmented_period(
+        pdata_perm, obs_xy[:, perm, :], cats[:, perm], est_cams, seed=6105
+    )
+
+    cfg = DEFAULT_ASSOCIATION_CONFIGS["R5_global_bipartite"]
+    out1 = run_online_association_period(stream1, cfg)
+    out2 = run_online_association_period(stream2, cfg)
+    m1 = evaluate_association_period(out1, truth1)
+    m2 = evaluate_association_period(out2, truth2)
+
+    assert m1["counts"]["reentries"] == m2["counts"]["reentries"] == 7
+    assert m1["association"]["f1"] == pytest.approx(m2["association"]["f1"], abs=1e-12)
+    assert m1["association"]["correct_reentry_rate"] == pytest.approx(m2["association"]["correct_reentry_rate"], abs=1e-12)
+    assert m1["confidence"]["assoc_nll_nats"] == pytest.approx(m2["confidence"]["assoc_nll_nats"], abs=1e-12)
+    assert m1["confidence"]["brier_score"] == pytest.approx(m2["confidence"]["brier_score"], abs=1e-12)
+
+    # Match equivalent anonymous re-entry events by (frame_index, obs_xy) and assert identical per-event decisions & probs!
+    def _event_sig(dec):
+        return (dec.frame_index, round(dec.obs_xy[0], 6), round(dec.obs_xy[1], 6))
+
+    d1_map = {_event_sig(d): d for d in out1.decisions if not truth1.tracklet_truths[d.tracklet_id].is_first_appearance}
+    d2_map = {_event_sig(d): d for d in out2.decisions if not truth2.tracklet_truths[d.tracklet_id].is_first_appearance}
+    assert set(d1_map.keys()) == set(d2_map.keys())
+    for sig in d1_map:
+        assert d1_map[sig].decision == d2_map[sig].decision
+        assert d1_map[sig].assigned_prob == pytest.approx(d2_map[sig].assigned_prob, abs=1e-10)
+        assert d1_map[sig].unknown_prob == pytest.approx(d2_map[sig].unknown_prob, abs=1e-10)

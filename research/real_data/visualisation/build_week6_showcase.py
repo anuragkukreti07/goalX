@@ -450,7 +450,7 @@ def _fig04_level_b_soccernet(w6b: dict, img_dir: Path) -> dict[str, Any]:
         "title": "Level B Real Broadcast Evidence (SoccerNet GSR 2024): Geometry-Only vs. Causal 1080p Visual Appearance",
         "png": f"images/{Path(paths['png']).name}",
         "svg": f"images/{Path(paths['svg']).name}",
-        "caption": "On real 1080p broadcast footage (SoccerNet GSR valid.zip), probabilistic abstention cuts false matches 4.7x vs nearest-position (36.3% -> 7.8% across 58 clips), and adding strictly causal torso+shorts RGB crop descriptors improves F1 on 15/15 sequences without ground-truth team labels.",
+        "caption": "On real 1080p SoccerNet GSR footage (annotated boxes & calibrated pitch coords; NOT live detection/homography), geometry-only R5 cuts false matches 4.7x vs R1 (36.3% -> 7.8% across 58 clips) with lower F1 (52.9% vs 58.9%) due to higher abstention; on 15 clips selected by re-entry count (not randomly sampled), causal torso+shorts RGB crops raise F1 (43.5% -> 59.0%) while trading false rate (3.4% -> 7.3%).",
         "source_files": ["week6_level_b_soccernet_results.json"],
         "split": "58 real SoccerNet GSR sequences (15 with 1080p RGB crops)",
         "camera_policy": "Real broadcast camera (SoccerNet GSR)",
@@ -627,6 +627,9 @@ def _collect_real_pitch_cases_and_video(
     captured_snaps: dict[int, dict[str, Any]] = {}
     captured_vid: list[dict[str, Any]] = []
     prev_cam = None
+    prev_ts: float | None = None
+    prev_act_ids: list[int] = []
+    prev_act_xy: dict[int, np.ndarray] = {}
 
     max_need = max(max(snapshot_frames), vid_end)
     for fr in stream.frames[: max_need + 1]:
@@ -653,12 +656,19 @@ def _collect_real_pitch_cases_and_video(
             )
             active_ids_now.append(iid)
 
-        # Snapshot dormant predictions BEFORE linking new births at target snapshot frames!
+        # Snapshot temporally aligned dormant predictions (t_prev filter -> 1-step motion propagation) BEFORE linking births
         if t_i in snapshot_frames or (vid_start <= t_i <= vid_end):
             d_ids = mgr.get_eligible_dormant_ids(fr.timestamp_s)
-            d_preds = mgr.predict_dormant_batch(
-                dormant_ids=d_ids, timestamp_s=fr.timestamp_s, active_ids=active_ids_now,
-                est_camera=prev_cam, use_b5=True, use_neg_ev=True, one_step_prop_var_m2=cfg_r5.one_step_prop_var_m2,
+            d_preds = mgr.predict_dormant_for_reentry(
+                dormant_ids=d_ids,
+                reentry_timestamp_s=fr.timestamp_s,
+                active_ids_now=active_ids_now,
+                prev_timestamp_s=prev_ts,
+                prev_active_ids=prev_act_ids,
+                prev_active_xy=prev_act_xy,
+                prev_est_camera=prev_cam,
+                use_b5=True,
+                use_neg_ev=True,
             )
             snap_payload = {
                 "frame_index": t_i,
@@ -702,6 +712,9 @@ def _collect_real_pitch_cases_and_video(
 
         mgr.update_coobserved_pair_stats(active_ids_now)
         prev_cam = fr.est_camera
+        prev_ts = fr.timestamp_s
+        prev_act_ids = list(active_ids_now)
+        prev_act_xy = {aid: mgr.identities[aid].last_obs_xy.copy() for aid in active_ids_now}
 
     # --- Render Figure 05: 3-panel real pitch re-entry decisions (Accepted / Simultaneous / Abstained) ---
     apply_scientific_style()
@@ -974,7 +987,7 @@ def main() -> None:
         {
             "label": "Level B Real 1080p Broadcast",
             "value": f"F1 {100*b_g['association']['f1']['mean']:.1f}% → {100*b_a['association']['f1']['mean']:.1f}%",
-            "sub": "Causal RGB torso+shorts crops beat geom-only on 15/15 real clips (0 GT team labels)",
+            "sub": f"15 re-entry-rich clips (annotated boxes/pitch); False {100*b_g['association']['false_reentry_rate']['mean']:.1f}% → {100*b_a['association']['false_reentry_rate']['mean']:.1f}%",
         },
     ]
 
@@ -1036,11 +1049,12 @@ def main() -> None:
         commit_sha=commit_sha,
         generated_at=generated_at,
         summary_cards=summary_cards,
+        overview_heading="Week 6 & 6.1 Research Summary & Evidence Boundaries",
         overview_bullets=[
             "<strong>Zero Persistent Provider IDs:</strong> Tracklets are broken at every camera exit and detection interruption, given shuffled anonymous IDs (<code>TRK_XXXXXX</code>), and never linked to ground-truth entity lookups during inference.",
-            "<strong>Probabilistic Global 1-to-1 Association (R5):</strong> Combines causal <code>B5+NegEv</code> dormant predictive Gaussians, soft noisy team beliefs, explicit <code>I_unknown</code> background likelihood, Hungarian 1-to-1 MAP matching, and exact JPDA bipartite marginals with principled abstention.",
-            "<strong>Downstream Full-Pitch Impact:</strong> Preserving online identity continuity recovers ~85–90% of the off-screen <code>B5+NegEv</code> MDE gap between fragmented <code>R0</code> tracking and oracle persistent-ID tracking across all 10 matches.",
-            "<strong>Level B Real Broadcast Validation (SoccerNet GSR):</strong> On 58 real 1080p broadcast sequences (774 real re-entries), abstention cuts false matches 4.7× vs nearest-position, and causal RGB torso+shorts crops improve F1 on 15/15 sequences without ground-truth team labels. Level C live deployment remains explicitly future work.",
+            "<strong>Heuristic Log-Linear Probabilistic Association (R5):</strong> Combines temporally aligned <code>t_prev → t</code> <code>B5+NegEv</code> dormant predictive Gaussians, soft noisy team beliefs, explicit <code>I_unknown</code> background score, Hungarian 1-to-1 MAP matching, and exact/Williams-Lau BP bipartite marginals (row sum = 1, dormant column sum ≤ 1) with principled abstention.",
+            "<strong>Downstream Full-Pitch Impact:</strong> Preserving online identity continuity recovers ~88–90% of the off-screen <code>B5+NegEv</code> MDE gap between fragmented <code>R0</code> tracking and oracle persistent-ID tracking across all 10 Level A matches.",
+            "<strong>Level B Real Broadcast Trade-Offs (SoccerNet GSR, Annotated Boxes &amp; Pitch Coords):</strong> Across all 58 clips (774 real re-entries), geometry-only <code>R5</code> cuts false matches 4.7× vs <code>R1</code> (36.3% → 7.8%) at lower aggregate F1 (52.9% vs 58.9%) due to higher abstention. On 15 clips selected by re-entry count (not randomly sampled), causal RGB torso+shorts crops raise F1 (43.5% → 59.0%) while raising false matches (3.4% → 7.3%) as a precision/coverage trade-off. Level C live perception remains future work.",
         ],
         caveat_banner="Evidence-level boundary: Level A uses synthetic camera/dropout fragmentation over real DFL/Metrica tracking (no RGB video); Level B uses real 1080p SoccerNet GSR broadcast frames and real crops but uses SoccerNet ground-truth boxes/pitch projections (no off-screen GT). Neither claims Level C end-to-end live broadcast deployment.",
         sections=sections,
@@ -1056,7 +1070,10 @@ def main() -> None:
             "# 2. Run Level B real SoccerNet GSR benchmark (58 clips + 15 real 1080p RGB crop clips)",
             r".\.venv312\Scripts\python.exe research/real_data/evaluation/week6_level_b_soccernet.py",
             "",
-            "# 3. Regenerate Week 6 visual showcase (6 PNG/SVG + 1 MP4/GIF + HTML + manifest + ZIP)",
+            "# 3. Run Week 6.1 scientific closure audit (temporal alignment, full-dist NLL/Brier, BP constraints, Level B grouped CV)",
+            r".\.venv312\Scripts\python.exe research/real_data/evaluation/week6_1_closure_audit.py",
+            "",
+            "# 4. Regenerate Week 6 visual showcase (6 PNG/SVG + 1 MP4/GIF + HTML + manifest + ZIP)",
             gen_cmd,
         ],
     )
@@ -1100,8 +1117,20 @@ def main() -> None:
             })
 
     manifest = {
-        "showcase_id": "goalx_week6_identity_reentry_v1",
+        "showcase_id": "goalx_week6_identity_reentry_v1_1",
         "generated_at_utc": generated_at,
+        "provenance": {
+            "benchmark_baseline_commit": "cf5fed0a43fa76f273fb061885507ecc762210a9",
+            "locked_week6_commit": "414571e0333df1a0ad9e7377860b0c3a1492ae48",
+            "generator_revision": commit_sha,
+            "experiment_config": "research/real_data/configs/week6_identity.json",
+            "evaluation_result_sources": [
+                "data/external/normalized/week6_outputs/week6_level_a_results.json",
+                "data/external/normalized/week6_outputs/week6_level_b_soccernet_results.json",
+                "data/external/normalized/week6_outputs/week6_1_closure_audit_results.json",
+            ],
+            "final_committed_asset_revision": "recorded_in_git_commit_history_upon_commit",
+        },
         "commit_sha": commit_sha,
         "html_gallery": "index.html",
         "n_static_figures": len(figs),

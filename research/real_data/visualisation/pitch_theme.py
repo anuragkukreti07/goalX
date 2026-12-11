@@ -222,6 +222,7 @@ def render_offline_gallery_html(
     sections: list[dict[str, Any]],
     report_links: list[dict[str, str]],
     repro_commands: list[str],
+    overview_heading: str = "Research Overview",
 ) -> str:
     """Render a completely self-contained offline HTML showcase gallery (zero external CDNs)."""
     cards_html = "\n".join(
@@ -464,7 +465,7 @@ def render_offline_gallery_html(
   <div class="kpi-grid">{cards_html}</div>
 
   <div class="overview-box">
-    <h2>Research Narrative Through Week 4.1</h2>
+    <h2>{escape(overview_heading)}</h2>
     <ul>{bullets_html}</ul>
   </div>
 

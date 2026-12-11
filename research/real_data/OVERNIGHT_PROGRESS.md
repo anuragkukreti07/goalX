@@ -4,8 +4,8 @@
 
 - **Git branch:** `feat/offscreen-research`
 - **Base branch & commit:** `origin/feat/real-data-foundation` (`aa389dfc5cadd79bf011aa66de38128f907fa005`)
-- **Week 1–5.1 Commits:** `f389a6c`, `b19fbde`, `321e2f3`, `5debd62`, `1192848`, `74bdc36`, `aeedf59`, `96be7fa`, `88a87a3`, `d7d4b03`, `f796950`, `5a4038f`, `a67ef83`, `cf5fed0`.
-- **Last completed phase:** Week 6 — Identity Continuity & Probabilistic Re-Entry Association (`docs/WEEK6_IDENTITY_CONTINUITY_AND_REENTRY.md`, visual showcase `reports/visualizations/week6/index.html`).
+- **Week 1–6 Commits:** `f389a6c`, `b19fbde`, `321e2f3`, `5debd62`, `1192848`, `74bdc36`, `aeedf59`, `96be7fa`, `88a87a3`, `d7d4b03`, `f796950`, `5a4038f`, `a67ef83`, `cf5fed0`, `414571e`.
+- **Last completed phase:** Week 6.1 Scientific Closure Audit (`docs/WEEK6_IDENTITY_CONTINUITY_AND_REENTRY.md` §6, `evaluation/week6_1_closure_audit.py`, `week6_1_closure_audit_results.json`). Week 6 is **scientifically closed**.
 - **Environment:** `.venv312` (Python 3.12.10, unmodified; zero packages added)
 - **Disk space (C:):** `>580 GB` free (all raw & normalized data untouched; outputs under Git-ignored `data/external/normalized/{cache_5hz,week2_cache,week2_outputs,week3_outputs,week4_outputs,week5_outputs,week6_outputs}/`).
 

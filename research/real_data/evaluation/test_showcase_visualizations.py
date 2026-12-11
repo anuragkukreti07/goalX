@@ -243,6 +243,16 @@ def test_week6_showcase_manifest_html_images_and_video_integrity():
     html = (w6_dir / "index.html").read_text(encoding="utf-8")
     assert (w6_dir / "README.md").exists()
     assert not re.search(r'(?:src|href)=["\']https?://', html, flags=re.IGNORECASE)
+    assert "Through Week 4.1" not in html, "Week 6 gallery must not display outdated Week 4.1 heading"
+    prov = manifest.get("provenance", {})
+    for req_k in (
+        "benchmark_baseline_commit",
+        "generator_revision",
+        "experiment_config",
+        "evaluation_result_sources",
+        "final_committed_asset_revision",
+    ):
+        assert req_k in prov and prov[req_k], f"Missing provenance key {req_k} in Week 6 manifest"
     assert manifest["n_static_figures"] == 6
     assert manifest["n_videos"] == 1
 

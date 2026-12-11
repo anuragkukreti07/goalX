@@ -186,6 +186,8 @@ def _eval_method_on_match(
 
     confidence = {
         "n_scored": sum(p["confidence"]["n_scored"] for p in per_period_metrics),
+        "n_true_ranked_gt5": sum(int(p["confidence"].get("n_true_ranked_gt5", 0)) for p in per_period_metrics),
+        "max_prob_sum_err": max(float(p["confidence"].get("max_prob_sum_err", 0.0)) for p in per_period_metrics),
         "assoc_nll_nats": _wavg("confidence", "assoc_nll_nats", lambda p: p["confidence"]["n_scored"]),
         "brier_score": _wavg("confidence", "brier_score", lambda p: p["confidence"]["n_scored"]),
         "ece_10bin": _wavg("confidence", "ece_10bin", lambda p: p["confidence"]["n_scored"]),
