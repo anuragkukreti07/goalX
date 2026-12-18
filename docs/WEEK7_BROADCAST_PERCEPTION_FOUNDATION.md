@@ -84,9 +84,10 @@ Code: https://github.com/gkswns95/MIDAS
 MIDAS is a learned set-transformer / derivative-accumulating self-ensemble for sports trajectory imputation. Its authors evaluate a broadcast-camera missingness pattern on soccer tracking, alongside agent-wise and uniform missingness. It is an important learned comparison for a later offline-smoothing / trained-imputation track, but its reference stack uses PyTorch 1.10.1 and Python 3.8.18; do not transplant those dependencies into GoalX or the current `.venv312`. It is not the first Week 7 implementation because it changes the research question from training-free causal online estimation to a trained, context-dependent imputer.
 
 **McByte++ — Training-Free Long-Term Multi-Object Tracking for Sports Video Analytics (16 Aug 2026 preprint).**  
-https://arxiv.org/abs/2608.15688
+https://arxiv.org/abs/2608.15688  
+Code: https://github.com/tstanczyk95/McBytePlusPlus
 
-McByte++ combines tracking-by-detection, conditional camera-motion compensation, lightweight mask propagation and online re-identification that is invoked when new tracklets are initialized. The preprint reports up to +3.0 HOTA / +6.1 IDF1 over its predecessor on SoccerNet-Tracking and SportsMOT. As of the paper's public description, its code is promised but not available. It is a relevant design reference for a future image-space tracker; do not claim those gains for GoalX or copy a method we cannot reproduce yet.
+The official code is now public (Apache-2.0 repository; review the licences of bundled YOLOX, EdgeTAM, ByteTrack, torchreid / GTA-link components and model weights separately). It combines tracking-by-detection, conditional camera-motion compensation, EdgeTAM mask propagation and online Re-ID when new tracklets appear. Its README reports SoccerNet-Tracking 2023 HOTA 64.3 / IDF1 78.6 with online Re-ID; the detector is SportsMOT-pretrained YOLOX-X, and the reported FPS excludes detection time. The README and mask manager state that current EdgeTAM processing loads all frames for a sequence at once, which is a material memory constraint. The installation guide targets Linux, Python 3.10, GCC 10.5, CUDA 12.8, PyTorch 2.9.1 / torchvision 0.24.1 and NumPy 1.24.4. This is now a serious candidate image-space tracker baseline, but run it in a separate environment on short clips first; do not modify `.venv312`. Compare it both with a common externally supplied detection set (tracker-only) and its SportsMOT detector (full pipeline), clearly separating the two. Do not fuse its re-ID output with R5 until the independent tracker comparison is understood.
 
 ### 3.4 Player detection and tracking
 
@@ -144,7 +145,7 @@ Use the existing YOLOv8 + SAHI and ByteTrack modules only as initial baselines. 
 - Record raw image detections (class, bbox, confidence, image scale, source model/version).
 - Project an ankle/foot contact estimate—not bbox centre—to pitch only when calibration is valid.
 - Keep image-space tracklets separate from R5 identity hypotheses.
-- Add camera-motion compensation and a trained appearance Re-ID baseline only after establishing detector and tracker baselines.
+- Add camera-motion compensation and a trained appearance Re-ID baseline only after establishing detector and tracker baselines. Evaluate McByte++ as an external image-space tracker candidate, with separate same-detections and native-SportsMOT-detector experiments; keep its image-space IDs distinct from GoalX R5 identities.
 - Do not discard boundary detections using the legacy hard edge filter in `project_tracks.py`.
 - Preserve unmatched and low-confidence detections; do not silently turn a detection miss into an off-screen event.
 
@@ -170,8 +171,8 @@ Do not fuse them into one ad hoc confidence scalar.
 ## 6. Environment and licensing constraints
 
 - Do not modify or upgrade `.venv312`.
-- PnLCalib's published environment targets an older Python/PyTorch stack. Use a separate optional environment or process; test compatibility with the RTX 5060/CUDA runtime before selecting GPU execution. Do not install its pinned dependencies into the GoalX core environment.
-- Review PnLCalib's GPL-2.0-or-later code and CC BY 4.0 weights before copying any implementation or assets. Prefer a separately installed external baseline plus a thin GoalX adapter. Maintain third-party attribution.
+- PnLCalib's published environment targets an older Python/PyTorch stack; McByte++ targets Python 3.10 / PyTorch 2.9.1 / CUDA 12.8 on Linux. Use separate optional environments or external processes; test compatibility with the RTX 5060/CUDA runtime before selecting GPU execution. Do not install either stack into the GoalX core environment.
+- Review PnLCalib's GPL-2.0-or-later code and CC BY 4.0 weights before copying any implementation or assets. Prefer a separately installed external baseline plus a thin GoalX adapter. McByte++ itself is Apache-2.0, but verify each included third-party component and checkpoint before redistribution. Maintain third-party attribution.
 - The centroid-voting reference implementation is MIT-licensed, but implement and validate the algorithm independently and cite the paper/repository in GoalX's report.
 
 ## 7. Week 7 acceptance criteria
