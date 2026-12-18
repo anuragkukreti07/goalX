@@ -1,0 +1,168 @@
+# Week 7 — Raw Broadcast Perception: Calibration, Detection & Imputation Baselines
+
+**Branch:** `feat/week7-broadcast-perception`  
+**Base:** `main` at merge commit `009075d28a2a47a9f248b0bdc4a09320329000f5`  
+**Status:** Research plan / first implementation contract
+
+## 1. Research objective
+
+Move GoalX from full-pitch tracking with simulated camera fragmentation and annotated-box real-video experiments to a causal perception front-end operating on raw broadcast pixels.
+
+The persistent objective is not merely visible-player tracking. GoalX estimates a probabilistic full-pitch game state behind a partial, moving, single-camera observation process. It must represent camera uncertainty, detection failure, occlusion, camera exclusion, identity uncertainty and context-inferred players separately. A single broadcast view cannot uniquely identify or localize every off-screen player; uncertainty and abstention are first-class outputs.
+
+Week 7 must avoid claiming end-to-end perception until the estimator itself receives image-derived detections and camera geometry rather than SoccerNet's annotated `bbox_image` / `bbox_pitch`.
+
+## 2. Repository baseline and reusable components
+
+The existing research branch is now integrated into `main`; the prior feature branches have been fast-forwarded to the same merge commit. Week 7 starts from a fresh branch.
+
+Existing code that can be reused after audit:
+
+- `research/real_data/visibility/camera.py`: projective pinhole camera simulator and validated planar homographies. This is simulation/geometry infrastructure, not an image-derived camera estimator.
+- `research/real_data/calibration/homography_eval.py`: evaluation harness for supplied correspondences / supplied H matrices. It is not a keypoint or line detector.
+- `research/real_data/loaders/soccernet_gsr.py`: streams SoccerNet GSR labels and exports pitch/camera annotations for evaluation.
+- `research/real_data/identity/soccernet_level_b.py`: real JPEG decoding and causal appearance crops, but its current visible positions and crops are obtained using annotated boxes and pitch contacts.
+- `src/goalx/ps1_cv/detect_players_full.py`: YOLOv8 person/ball detector, with SAHI slicing for full-pitch imagery. Its base COCO detector needs a measured broadcast-video baseline; do not assume the default weights are a football-specialist detector.
+- `src/goalx/ps1_cv/track_players.py`: ByteTrack image-space tracker. It currently has no appearance Re-ID or camera-motion compensation in the online association path.
+- `src/goalx/ps1_cv/homography_picker.py` and `calibrate_full_pitch.py`: manual point-click calibration tools, not automatic frame-by-frame calibration.
+- `src/goalx/ps1_cv/project_tracks.py`: footpoint projection code. Its hard image-edge filter discards detections near frame boundaries and must not be reused in a research observation adapter; boundary players are important evidence, not invalid rows. Its optical-flow camera movement correction must be evaluated separately from geometric field calibration.
+
+Do not replace or weaken the Week 0–6 scientific contracts.
+
+## 3. Literature and external baselines
+
+### 3.1 Camera and field geometry
+
+**PnLCalib — Gutiérrez-Pérez & Agudo, Computer Vision and Image Understanding 267, article 104712 (April 2026).**  
+https://doi.org/10.1016/j.cviu.2026.104712  
+Code: https://github.com/mguti97/PnLCalib
+
+PnLCalib uses image-derived field keypoints and line detections, fits a 3D soccer camera model, and refines it by jointly optimizing point and line evidence. It is a strong primary reference for our raw-pixel calibration baseline. Its published repository currently pins an older Python/PyTorch stack (including PyTorch 2.3.1 / Python 3.9 in its environment); do not install its requirements into `.venv312`. Build an isolated optional environment or run it as a separate baseline. The code is GPL-2.0-or-later, its released weights are CC BY 4.0, and bundled third-party components have their own licenses. Do not copy upstream source or weights into GoalX until attribution and compatibility are reviewed.
+
+**BroadTrack — Magera et al., WACV 2025.**  
+https://arxiv.org/abs/2412.01721  
+Code: https://github.com/evs-broadcast/BroadTrack
+
+BroadTrack couples field detectors to camera/tripod priors and a temporal broadcast-camera model. The authors report halving mean reprojection error and improving Jaccard by more than 15% on SoccerNet calibration, with a qualitative 20-minute sequence. Its elevated fixed-tripod assumptions are useful for continuous main-camera shots, but must not be assumed valid through camera cuts, replays or unusual camera positions. It is a temporal camera baseline, not a universal camera model.
+
+**Universal Protocol to Benchmark Camera Calibration for Sports — Magera et al., CVPRW 2024.**  
+https://arxiv.org/abs/2404.09807
+
+A planar homography alone may hide errors in the recovered 3D camera. GoalX should report both pitch-plane projection quality and, where appropriate 3D reprojection / field-geometry consistency. No single scalar reprojection score is sufficient.
+
+### 3.2 Off-screen player state
+
+**Training-Free Off-Screen Player Imputation for Broadcast-Based Spatial Football Analytics — Choi, arXiv:2607.11548 (13 July 2026).**  
+https://arxiv.org/abs/2607.11548  
+Code: https://github.com/nowayfootball/offscreen-impute
+
+This is a directly overlapping and mandatory comparison. It introduces a causal role-anchored centroid-voting method: visible teammates vote for a full-team centroid using their pre-update role offsets, then offsets are updated by EMA. It improves downstream pitch-control and team-share errors against ignore / last-seen / formation-anchor baselines in a simulated viewport over three Metrica matches (games 1–2 development; game 3 held-out). At a 44 m viewport it reports hidden-player median position errors 9.7–11.6 m and team-share error 4.5–4.7 percentage points. The paper explicitly notes that roughly 50–57% of hidden-player samples exceed 9.6 s and median position error in that long-gap stratum rises to 15.6–16.9 m. Do not overstate its generalization: three matches, a horizontally panning viewport without camera tilt/zoom, and no match-to-match statistical population estimate. Its real-broadcast case-study footage/pipeline is not included in the public code release.
+
+GoalX must independently reproduce this as a named baseline (proposed ID: `B6_role_anchored_centroid_voting`) and benchmark it against B2, B5, B5+NegEv and our identity-aware estimates. Do not claim novelty for centroid voting or role-offset formation imputation. Do preserve the distinction that this paper's B4 is a deterministic point imputer, whereas GoalX's existing B5/R5 system carries distributions, identity hypotheses, camera evidence and explicit abstention.
+
+### 3.3 Player detection and tracking
+
+**SoccerNet 2025 Challenges Results — Giancola et al., arXiv:2508.19182 (26 Aug 2025).**  
+https://arxiv.org/abs/2508.19182
+
+The 2025 Game State Reconstruction leaderboard reports top GS-HOTA 63.90 (KIST-GSR), 63.81 (Constructor.Tech), 62.76 (lianyou) and 61.64 (Playbox & MIXI). This is the appropriate public end-to-end visible-player benchmark context. GS-HOTA rewards both pitch localization and identity attributes; it is not an off-screen position metric.
+
+**Cue-Level Fusion for Robust Soccer Player Tracking — Hu et al., Journal of Imaging 12(10), 512 (14 Oct 2026).**  
+https://doi.org/10.3390/jimaging12100512  
+https://pmc.ncbi.nlm.nih.gov/articles/PMC13705825/
+
+The paper evaluates YOLOv8m detections, ECC affine camera-motion compensation, DeepSORT with OSNet appearance features, AFLink tracklet linking and a subtractive team-colour veto on SoccerNet SN-Tracking (57 train, 49 test sequences). It reports +19 HOTA from adding OSNet appearance features and 64.31 HOTA for its best configuration; the team veto adds +2.22 HOTA / +4.04 AssA over its AFLink control. Treat these as reported results on that paper's exact split/configuration, not directly comparable to GoalX results. A hard team veto is risky when team classification is uncertain or when officials/ball are present; GoalX should gate its effect by team-cue confidence and explicitly test outlier categories.
+
+**Concurrent Validity of CV Player Tracking Software — Crang et al., first published 5 May 2026.**  
+https://doi.org/10.1177/22150218261445834
+
+On one World Cup match compared with TRACAB, reported position RMSE ranged from 1.68 to 16.39 m across providers/configurations. The tactical feed generally provided better detection coverage than the programme feed; errors were especially problematic when players were undetected. This is a practical warning: do not report only position error conditional on detection. Report coverage, missingness and accuracy separately.
+
+## 4. Week 7 work packages
+
+### W7-A — Reproduce a current off-screen baseline
+
+Implement `B6_role_anchored_centroid_voting` in the GoalX baseline contract without modifying the locked historical Week 0–6 JSONs.
+
+Requirements:
+- Strictly causal: each visible player votes using the stored offset from before the current-frame update.
+- Update offsets only from current visible observations after the centroid vote.
+- Require at least three usable voters for the voting path; explicitly implement and count fallbacks.
+- Reset / isolate state by match and period; no source IDs are available inside the estimator.
+- Do not use future observations, GT team labels, visibility categories, camera polygons or GT positions at inference.
+- Use actual GoalX team/noisy-team cue settings and run team-ablated and team-noise tests.
+- Start with deterministic point estimates. Do not invent a Gaussian covariance. If adding distributions, derive and calibrate their covariance as a separate experiment.
+- Compare position error by gap-age, hidden-zone pitch-control MAE, team control-share error and fallback share. Use DFL LOMO and Metrica zero-shot, with the existing match-group split rules.
+
+### W7-B — Raw-pixel camera calibration adapter
+
+Create a clean image-to-camera/pitch calibration interface and a PnLCalib adapter as an optional external backend. First validate on a small, sequence-grouped subset of real SoccerNet GSR RGB frames.
+
+Minimum contract:
+- Input is decoded image pixels plus image dimensions and timestamp only.
+- Output includes camera/pitch transform, camera-model type, inlier/evidence counts, reprojection residuals, quality flags and uncertainty or an explicitly marked unavailable uncertainty.
+- Retain raw detections of line/keypoint evidence and the coordinate convention in provenance.
+- Keep calibration ground-truth labels in the evaluator only. Never pass annotated pitch lines/keypoints/camera metadata to inference.
+- Evaluate frame-wise PnLCalib against a simple geometry baseline and a temporally constrained baseline inspired by BroadTrack on uninterrupted shots.
+- Add shot-cut / replay / low-evidence gating before temporal smoothing. A camera cut must reset or branch camera state, not force continuity.
+- Report median, p95 and tail reprojection error; pitch-plane overlap / projection error; failure / abstention rate; temporal reprojection jitter; and calibration uncertainty coverage if supported.
+
+The old `homography_eval.py` is an evaluation harness, not a calibration model. Extend only after designing a separate inference module. Do not call a supplied GT homography an estimate.
+
+### W7-C — Visible player detections and image-space tracklets
+
+Use the existing YOLOv8 + SAHI and ByteTrack modules only as initial baselines. They must be benchmarked on broadcast images; do not assume their existing defaults are calibrated for small, overlapping broadcast players.
+
+- Record raw image detections (class, bbox, confidence, image scale, source model/version).
+- Project an ankle/foot contact estimate—not bbox centre—to pitch only when calibration is valid.
+- Keep image-space tracklets separate from R5 identity hypotheses.
+- Add camera-motion compensation and a trained appearance Re-ID baseline only after establishing detector and tracker baselines.
+- Do not discard boundary detections using the legacy hard edge filter in `project_tracks.py`.
+- Preserve unmatched and low-confidence detections; do not silently turn a detection miss into an off-screen event.
+
+### W7-D — Integration boundary
+
+The first integrated experiment may feed live detections and estimated pitch points into an image-derived calibration/tracking layer, then into existing B2/B5/negative-evidence/R5 state estimation. Keep each uncertainty source separate:
+1. detection confidence / missed detection,
+2. image-to-pitch calibration uncertainty,
+3. image-space tracking / re-identification uncertainty,
+4. full-pitch off-screen state uncertainty.
+
+Do not fuse them into one ad hoc confidence scalar.
+
+## 5. Data and evaluation protocol
+
+- Use the locally acquired SoccerNet GSR validation archive for RGB frames and its annotations for evaluation only. Verify the local sequence count and archive hash before fixing the split manifest; official task pages report 57 train / 59 validation / 50 test clips while the existing local manifest refers to the acquired validation archive and earlier loader reports 58, so resolve this discrepancy from the actual ZIP listing rather than hardcoding either figure.
+- Keep sequence-level groups intact. No random adjacent-frame train/test split.
+- Use DFL/Metrica only for off-screen full-pitch state evaluation and controlled viewport experiments. They do not provide raw broadcast RGB for camera perception.
+- SoccerNet GSR person labels cover annotated persons in the video; do not assume complete off-camera player ground truth. The Level B visible-player benchmark is not a hidden-player position benchmark.
+- The public SoccerNet raw tracking video split is NDA-gated in the existing data manifest; do not attempt to bypass it. SoccerTrack v2 is also recorded as gated (HTTP 403); do not bypass.
+- Keep `data/external/` ignored and do not add raw datasets, model weights, or generated benchmark JSONs to Git.
+
+## 6. Environment and licensing constraints
+
+- Do not modify or upgrade `.venv312`.
+- PnLCalib's published environment targets an older Python/PyTorch stack. Use a separate optional environment or process; test compatibility with the RTX 5060/CUDA runtime before selecting GPU execution. Do not install its pinned dependencies into the GoalX core environment.
+- Review PnLCalib's GPL-2.0-or-later code and CC BY 4.0 weights before copying any implementation or assets. Prefer a separately installed external baseline plus a thin GoalX adapter. Maintain third-party attribution.
+- The centroid-voting reference implementation is MIT-licensed, but implement and validate the algorithm independently and cite the paper/repository in GoalX's report.
+
+## 7. Week 7 acceptance criteria
+
+Week 7 is not closed merely because a model runs. It must produce:
+
+1. A reproducible `B6_role_anchored_centroid_voting` baseline and a fair comparison to GoalX B2/B5/B5+NegEv.
+2. A raw-image calibration adapter with a clearly stated output contract, an inference/evaluation separation test, a reproducible small benchmark and documented failures.
+3. A measured detector / image-space tracker baseline with coverage and error accounting.
+4. A first end-to-end demonstration on real broadcast frames whose visible player positions are independently generated from pixels. The demonstration must label any remaining GT-assisted components.
+5. A report, machine-readable outputs under ignored `data/external/normalized/week7_outputs/`, static PNG+SVG figures, MP4/GIF where useful, offline HTML gallery, README, manifest and tests per `docs/EXPERIMENT_OUTPUT_STANDARD.md`.
+
+## 8. Suggested execution order
+
+1. Confirm branch / data / environment state and build a small sequence manifest.
+2. Implement and unit-test B6 independently, then run the held-out off-screen comparison.
+3. Create the PnLCalib adapter in an isolated optional environment; validate single-frame outputs before adding temporal logic.
+4. Add shot-cut gating and compare BroadTrack-style temporal calibration only on uninterrupted shot segments.
+5. Benchmark existing YOLO + ByteTrack on raw frames; retain image-space tracklets and footpoints.
+6. Integrate these components behind a causal interface to R5 only after each stage passes its independent checks.
+
+**Week 7 research claim discipline:** camera calibration, player detection, tracking, Re-ID and deterministic role-offset imputation are established prior art. GoalX's target contribution is their uncertainty-aware, causal composition into a full-pitch state estimator that distinguishes what is seen, missed, occluded, camera-excluded, identity-uncertain and context-inferred.
