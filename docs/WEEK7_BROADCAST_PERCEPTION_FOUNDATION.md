@@ -45,10 +45,16 @@ Code: https://github.com/evs-broadcast/BroadTrack
 
 BroadTrack couples field detectors to camera/tripod priors and a temporal broadcast-camera model. The authors report halving mean reprojection error and improving Jaccard by more than 15% on SoccerNet calibration, with a qualitative 20-minute sequence. Its elevated fixed-tripod assumptions are useful for continuous main-camera shots, but must not be assumed valid through camera cuts, replays or unusual camera positions. It is a temporal camera baseline, not a universal camera model.
 
+**Viewpoint-Invariant Soccer Pitch Registration Using Geometric and Learned Features — Cuevas, Berjón & García, Journal of Visual Communication and Image Representation 2026, article 104781.**  
+https://doi.org/10.1016/j.jvcir.2026.104781  
+Supplementary material: https://www.gti.ssr.upm.es/data/viewpoint-invariant-soccer-pitch-registration-using-geometric-and-learned-features
+
+This is a particularly relevant broadcast-view alternative to a keypoint-only pipeline. It combines white field markings (lines and ellipse arcs), grass-band delimitations and a playing-field mask. Rich primitive labels, intersection patterns and projective cross-ratio invariants are used to prune candidate matches and score homography hypotheses using bidirectional mask agreement and reprojection error. It reports strong results on LaSoDa and fully automatic registration. It is a valuable geometric comparison / fallback when point correspondences are sparse or the camera is highly oblique. The supplementary site provides results and material; verify exact reusable code/model availability before assuming it can be installed as a package.
+
 **Universal Protocol to Benchmark Camera Calibration for Sports — Magera et al., CVPRW 2024.**  
 https://arxiv.org/abs/2404.09807
 
-A planar homography alone may hide errors in the recovered 3D camera. GoalX should report both pitch-plane projection quality and, where appropriate 3D reprojection / field-geometry consistency. No single scalar reprojection score is sufficient.
+A planar homography alone may hide errors in the recovered 3D camera. GoalX should report both pitch-plane projection quality and, where appropriate, 3D reprojection / field-geometry consistency. No single scalar reprojection score is sufficient.
 
 ### 3.2 Off-screen player state
 
@@ -59,6 +65,11 @@ Code: https://github.com/nowayfootball/offscreen-impute
 This is a directly overlapping and mandatory comparison. It introduces a causal role-anchored centroid-voting method: visible teammates vote for a full-team centroid using their pre-update role offsets, then offsets are updated by EMA. It improves downstream pitch-control and team-share errors against ignore / last-seen / formation-anchor baselines in a simulated viewport over three Metrica matches (games 1–2 development; game 3 held-out). At a 44 m viewport it reports hidden-player median position errors 9.7–11.6 m and team-share error 4.5–4.7 percentage points. The paper explicitly notes that roughly 50–57% of hidden-player samples exceed 9.6 s and median position error in that long-gap stratum rises to 15.6–16.9 m. Do not overstate its generalization: three matches, a horizontally panning viewport without camera tilt/zoom, and no match-to-match statistical population estimate. Its real-broadcast case-study footage/pipeline is not included in the public code release.
 
 GoalX must independently reproduce this as a named baseline (proposed ID: `B6_team_centroid_voting`) and benchmark it against B2, B5, B5+NegEv and our identity-aware estimates. Important implementation detail: the paper calls this role-anchored voting, but its released reference implementation stores offsets under `(team, player_id)` and therefore uses player-specific, identity-indexed offsets rather than a shared semantic role-class template. GoalX should preserve that distinction in the name and implementation. Do not claim novelty for centroid voting or identity-conditioned formation-offset imputation. Preserve the distinction that the paper's B4 is a deterministic point imputer, whereas GoalX's existing B5/R5 system carries distributions, identity hypotheses, camera evidence and explicit abstention. The B6 comparison must report both an ideal persistent-ID input and a realistic R5-assigned identity input; the first is an oracle-identity comparison, not an end-to-end result.
+
+**TacticalCalib — End-to-End 6-DoF Camera Pose Regression for Tactical Camera Calibration, WACV 2026.**  
+https://openaccess.thecvf.com/content/WACV2026/papers/Fan_TacticalCalib_End-to-End_6-DoF_Camera_Pose_Regression_for_Tactical_Camera_Calibration_WACV_2026_paper.pdf
+
+This is adjacent rather than a direct main-camera broadcast baseline. It targets elevated, wide tactical views (often near full-field), not frequent zooming/partial-view TV coverage. Its HRNet/Lanczos spatial encoding and offset-based sub-pixel keypoint localization feed a query-driven 6-DoF pose regressor. It reports 78.2% JaC@5° on its selected SoccerNet-2023 tactical-view subset, above its reported PnLCalib result of 76.7%, and zero-shot evaluation on 200 World Cup 2014 frames. Important reproducibility correction: although one abstract/contribution sentence calls it “training-free”, its methodology explicitly trains the network for 100 epochs on a filtered 7,418-image SoccerNet tactical-view subset. Treat it as a trained, viewpoint-specific model, not a plug-and-play training-free camera estimator. It is a later comparison if GoalX obtains a suitable tactical-camera domain; not the first main-broadcast implementation.
 
 ### 3.3 Learned trajectory imputation and long-term tracking
 
@@ -82,7 +93,7 @@ McByte++ combines tracking-by-detection, conditional camera-motion compensation,
 **SoccerNet 2025 Challenges Results — Giancola et al., arXiv:2508.19182 (26 Aug 2025).**  
 https://arxiv.org/abs/2508.19182
 
-The 2025 Game State Reconstruction leaderboard reports top GS-HOTA 63.90 (KIST-GSR), 63.81 (Constructor.Tech), 62.76 (lianyou) and 61.64 (Playbox & MIXI). This is the appropriate public end-to-end visible-player benchmark context. GS-HOTA rewards both pitch localization and identity attributes; it is not an off-screen position metric.
+The 2025 Game State Reconstruction leaderboard reports top GS-HOTA 63.90 (KIST-GSR), 63.81 (Constructor.Tech), 62.76 (lianyou) and 61.64 (Playbox & MIXI). This is the appropriate public end-to-end visible-player benchmark context. GS-HOTA jointly rewards pitch localization and identity attributes (role, team, jersey); it is not an off-screen position metric. A separate 2025 GSR pipeline report describes a YOLOv5m detector, SegFormer-based camera parameter estimator, DeepSORT plus Re-ID, orientation prediction, jersey recognition and tracklet merging, and reports 63.81 GS-HOTA for the 2024 challenge winner. These are strong pipeline components to compare, but not evidence that the full-pitch hidden roster can be recovered from a single broadcast view.
 
 **Cue-Level Fusion for Robust Soccer Player Tracking — Hu et al., Journal of Imaging 12(10), 512 (14 Oct 2026).**  
 https://doi.org/10.3390/jimaging12100512  
@@ -167,7 +178,7 @@ Do not fuse them into one ad hoc confidence scalar.
 
 Week 7 is not closed merely because a model runs. It must produce:
 
-1. A reproducible `B6_role_anchored_centroid_voting` baseline and a fair comparison to GoalX B2/B5/B5+NegEv.
+1. A reproducible `B6_team_centroid_voting` baseline and a fair comparison to GoalX B2/B5/B5+NegEv.
 2. A raw-image calibration adapter with a clearly stated output contract, an inference/evaluation separation test, a reproducible small benchmark and documented failures.
 3. A measured detector / image-space tracker baseline with coverage and error accounting.
 4. A first end-to-end demonstration on real broadcast frames whose visible player positions are independently generated from pixels. The demonstration must label any remaining GT-assisted components.
