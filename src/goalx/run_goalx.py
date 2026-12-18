@@ -104,18 +104,16 @@ def _build_pipeline(cfg: dict[str, Any]) -> list[Stage]:
     m  = cfg["model"]
     src = "src/goalx"
 
-    return [
+    stages = [
         # ── PS1: Computer Vision ──────────────────────────────────
         Stage(
             name   = "PS1-1  detect players & ball",
-            script = f"{src}/ps1_cv/detect_players_full.py",
+            script = f"{src}/ps1_cv/detect_ball.py",
             args   = [
                 "--seq",   d["frames_dir"],
-                "--out",   o["detections_csv"],
+                "--out-csv", o["detections_csv"],
                 "--model", m["yolo_weights"],
-                "--imgsz", str(m["imgsz"]),
-                "--conf",  str(m["conf"]),
-                "--batch", str(m["batch_size"]),
+                "--ball-class", "32",
             ],
             inputs  = [d["frames_dir"]],
             outputs = [o["detections_csv"]],
@@ -142,6 +140,7 @@ def _build_pipeline(cfg: dict[str, Any]) -> list[Stage]:
                 "--homography",  d["homography_npz"],
                 "--pitch",       d["pitch_map"],
                 "--out-dir",     o["projected_dir"],
+                "--frames-dir",  d["frames_dir"],
             ],
             inputs  = [o["tracking_csv"], d["homography_npz"], d["pitch_map"]],
             outputs = [f"{o['projected_dir']}/projected_tracks.csv"],
@@ -170,14 +169,13 @@ def _build_pipeline(cfg: dict[str, Any]) -> list[Stage]:
         ),
         Stage(
             name   = "PS1-6  2D tactical radar video",
-            script = f"{src}/ps1_cv/showcase_radar.py",
+            script = f"{src}/ps1_cv/visualise_tracks.py",
             args   = [
-                "--tracks", o["smoothed_csv"],
-                "--events", o["events_csv"],
-                "--pitch",  d["pitch_map"],
-                "--out",    o["radar_mp4"],
+                "--csv",    o["tracking_csv"],
+                "--frames", d["frames_dir"],
+                "--out",   o["radar_mp4"],
             ],
-            inputs  = [o["smoothed_csv"], o["events_csv"]],
+            inputs  = [o["tracking_csv"], d["frames_dir"]],
             outputs = [o["radar_mp4"]],
         ),
 
@@ -251,6 +249,7 @@ def _build_pipeline(cfg: dict[str, Any]) -> list[Stage]:
                 "--events",        o["events_csv"],
                 "--pitch-control", f"{o['pitch_control_dir']}/pitch_control.csv",
                 "--homography",    d["homography_npz"],
+                "--pitch",         d["pitch_map"],
                 "--out",           o["overlay_mp4"],
             ],
             inputs  = [o["smoothed_csv"], o["team_csv"], d["homography_npz"]],
@@ -269,50 +268,35 @@ def _build_pipeline(cfg: dict[str, Any]) -> list[Stage]:
             outputs = [o["heatmaps_dir"]],
         ),
         Stage(
-            name   = "SYS-2  thesis evaluation report",
-            script = f"{src}/evaluate_pipeline.py",
-            args   = [
-                "--tracks",     o["smoothed_csv"],
-                "--events",     o["events_csv"],
-                "--formation",  o["formation_csv"],
-                "--clutch",     o["clutch_csv"],
-                "--gt-dir",     d.get("ground_truth_dir", "data/ground_truth"),
-                "--out-dir",    o["eval_dir"],
-            ],
-            inputs  = [o["smoothed_csv"]],
-            outputs = [o["eval_dir"]],
-            skip_check = False,  # always re-evaluate
-        ),
-        # Stage(
-        #     name   = "SYS-3  export thesis report",
-        #     script = f"{src}/ps3_ml/export_report.py",
-        #     args   = [
-        #         "--eval-dir",         o["eval_dir"],
-        #         "--radar-charts-dir", o["radar_charts_dir"],
-        #         "--heatmaps-dir",     o["heatmaps_dir"],
-        #         "--clutch",           o["clutch_csv"],
-        #         "--events",           o["events_csv"],
-        #         "--out",              o["thesis_report_html"],
-        #     ],
-        #     inputs  = [o["eval_dir"]],
-        #     outputs = [o["thesis_report_html"]],
-        #     skip_check = False,
-        # ),
-        Stage(
             name   = "SYS-3  export thesis report",
             script = f"{src}/ps3_ml/export_report.py",
             args   = [
                 "--radar-dir",    o["radar_charts_dir"],  # Updated to --radar-dir
                 "--heatmaps-dir", o["heatmaps_dir"],
+                "--tracks",       o["smoothed_csv"],
                 "--clutch",       o["clutch_csv"],
                 "--events",       o["events_csv"],
+                "--formation",    o["formation_csv"],
                 "--out",          o["thesis_report_html"],
             ],
-            inputs  = [o["clutch_csv"]],  # Removed eval_dir dependency here
+            inputs  = [o["smoothed_csv"], o["events_csv"], o["clutch_csv"]],
             outputs = [o["thesis_report_html"]],
             skip_check = False,
         ),
     ]
+    gt_dir = d.get("ground_truth_dir")
+    if gt_dir and Path(gt_dir).is_dir():
+        stages.insert(-1, Stage(
+            name="SYS-2  ground-truth evaluation",
+            script=f"{src}/evaluate_pipeline.py",
+            args=["--tracks", o["smoothed_csv"], "--events", o["events_csv"],
+                  "--formation", o["formation_csv"], "--clutch", o["clutch_csv"],
+                  "--gt-dir", gt_dir, "--out-dir", o["eval_dir"]],
+            inputs=[o["smoothed_csv"], gt_dir],
+            outputs=[o["eval_dir"]],
+            skip_check=False,
+        ))
+    return stages
 
 
 # ─────────────────────────────────────────────────────────────────

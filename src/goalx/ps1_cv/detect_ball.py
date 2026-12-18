@@ -191,7 +191,7 @@ def _keep_best_ball(ball_rows):
 # ─────────────────────────────────────────────────────────────────
 
 def run(seq_path="", output_csv="", model_path=MODEL_PATH,
-        player_model="", ball_model="", ball_class=0):
+        player_model="", ball_model="", ball_class=32):
     """
     player_model : fine-tuned model path for players (class 0).
                    Overrides model_path for player detection.
@@ -285,10 +285,11 @@ def run(seq_path="", output_csv="", model_path=MODEL_PATH,
           f"  ({ball_recall_pct:.1f}% recall)")
 
     if n_frames_with_ball == 0:
-        print(f"\n  ✖  BALL RECALL = 0%")
-        print(f"     Your ball model is almost certainly a fine-tuned model")
-        print(f"     that was trained without ball labels.")
-        print(f"     Fix: add --ball-model yolov8s.pt to the command.")
+        print(f"\n  ⚠  No ball candidate passed the class, confidence, and size filters.")
+        print(f"     Check that --ball-class matches the checkpoint (32 for COCO yolov8s.pt),")
+        print(f"     and that the ball is visible at this frame and confidence threshold.")
+        if player_model:
+            print(f"     If the player checkpoint has no ball class, pass --ball-model yolov8s.pt.")
     elif ball_recall_pct < 20:
         print(f"  ⚠  Low recall. Try --ball-conf 0.03")
 
@@ -313,8 +314,8 @@ def _parse_args():
     p.add_argument("--ball-model",   default="",
                    help="COCO base model for ball (class 32). "
                         "Use yolov8s.pt when fine-tuned model has no ball labels.")
-    p.add_argument("--ball-class",   type=int, default=0,
-                   help="Class ID for the ball (0 for custom models, 32 for base COCO models).")
+    p.add_argument("--ball-class",   type=int, default=32,
+                   help="Class ID for the ball (32 for COCO models such as yolov8s.pt; set explicitly for custom models).")
     p.add_argument("--ball-conf",    type=float, default=BALL_CONF,
                    help=f"Ball confidence threshold (default: {BALL_CONF})")
     return p.parse_args()

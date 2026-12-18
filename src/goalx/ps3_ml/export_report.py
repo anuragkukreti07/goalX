@@ -54,6 +54,8 @@ def _fig_b64(fig) -> str:
 # ── inline chart builders ────────────────────────────────────────
 def _xg_chart(xg_df: pd.DataFrame) -> str:
     if xg_df.empty or "xg_predicted" not in xg_df.columns: return ""
+    xg_df = xg_df.dropna(subset=["xg_predicted"])
+    if xg_df.empty: return ""
     fig, ax = plt.subplots(figsize=(13, 3.2))
     fig.patch.set_facecolor(_DARK)
     f = xg_df["frame_id"].values; x = xg_df["xg_predicted"].values
@@ -66,15 +68,28 @@ def _xg_chart(xg_df: pd.DataFrame) -> str:
     return _fig_b64(fig)
 
 def _formation_chart(form_df: pd.DataFrame) -> str:
-    if form_df.empty or "formation" not in form_df.columns: return ""
-    teams = form_df["team"].unique() if "team" in form_df.columns else ["all"]
+    if form_df.empty: return ""
+    if "formation" in form_df.columns:
+        formation_cols = [(str(team), form_df[form_df["team"] == team])
+                          for team in form_df["team"].dropna().unique()] if "team" in form_df.columns else [("all", form_df)]
+    else:
+        formation_cols = [(label, form_df[["frame_id", col]].rename(columns={col: "formation"}))
+                          for col, label in (("home_formation", "home"), ("away_formation", "away"))
+                          if col in form_df.columns]
+    if not formation_cols or "frame_id" not in form_df.columns: return ""
+    formation_cols = [
+        (label, sub[sub["formation"].notna() & (sub["formation"].astype(str).str.lower() != "unknown")])
+        for label, sub in formation_cols
+    ]
+    formation_cols = [(label, sub) for label, sub in formation_cols if not sub.empty]
+    if not formation_cols: return ""
+    teams = [label for label, _ in formation_cols]
     fig, axes = plt.subplots(len(teams), 1,
                               figsize=(13, 2.5*len(teams)), squeeze=False)
     fig.patch.set_facecolor(_DARK)
-    for i, team in enumerate(teams):
+    for i, (team, sub) in enumerate(formation_cols):
         ax = axes[i, 0]; ax.set_facecolor(_SURF)
-        sub = form_df[form_df["team"]==team].sort_values("frame_id") \
-              if "team" in form_df.columns else form_df.sort_values("frame_id")
+        sub = sub.sort_values("frame_id")
         fmts = sub["formation"].unique()
         cmap = {f: plt.cm.tab10(j/max(len(fmts),1)) for j,f in enumerate(fmts)}
         prev_fmt = prev_fid = None
@@ -129,14 +144,18 @@ def _stat_row(tracks, events, clutch):
         cards.append(_card(tracks[tracks["track_id"]>=0]["track_id"].nunique(),"Player IDs",_ACCENT))
     if not events.empty and "event_type" in events.columns:
         cards.append(_card(len(events[events["event_type"]=="shot"]),"Shots",_AMBER))
-    if not clutch.empty and "clutch_score" in clutch.columns:
+    else:
+        cards.append(_card("Unavailable", "Shots", _AMBER))
+    if not clutch.empty and "clutch_score" in clutch.columns and clutch["clutch_score"].notna().any():
         cards.append(_card(f"{clutch['clutch_score'].max():.3f}","Peak clutch",_RED))
+    else:
+        cards.append(_card("Unavailable", "Peak clutch", _RED))
     return '<div class="stat-row">'+"".join(cards)+"</div>"
 
 # ── clutch table ─────────────────────────────────────────────────
 def _clutch_table(clutch):
-    if clutch.empty or "clutch_score" not in clutch.columns:
-        return '<p class="note">No clutch data.</p>'
+    if clutch.empty or "clutch_score" not in clutch.columns or not clutch["clutch_score"].notna().any():
+        return '<p class="note">Unavailable: no clutch scores were produced.</p>'
     top = clutch.nlargest(10,"clutch_score")
     cols = [c for c in top.columns if c!="xg_heuristic"]
     hdr = "".join(f"<th>{c}</th>" for c in cols)
@@ -196,15 +215,15 @@ def build_html(tracks, events, clutch, xg_df, actions, form_df,
                 if src else f'<p class="note">No data for {alt}.</p>')
 
     pass_imgs = ("".join(_img(p, p.stem.replace("_"," ")) for p in _pngs(pass_net_dir))
-                 or '<p class="note">No pass network images.</p>')
+                 or '<p class="note">Unavailable: no pass network images were produced.</p>')
 
     radar_imgs = (('<div class="grid-2">' +
                    "".join(_img(p,p.stem) for p in _pngs(radar_dir)) + "</div>")
-                  if _pngs(radar_dir) else '<p class="note">No radar charts.</p>')
+                  if _pngs(radar_dir) else '<p class="note">Unavailable: no radar charts were produced.</p>')
 
     hmap_imgs = (('<div class="grid-2">' +
                   "".join(_img(p,p.stem.replace("_"," ")) for p in _pngs(heatmaps_dir)) + "</div>")
-                 if _pngs(heatmaps_dir) else '<p class="note">No heatmaps.</p>')
+                 if _pngs(heatmaps_dir) else '<p class="note">Unavailable: no heatmaps were produced.</p>')
 
     nav = "".join(f'<a href="#{s}">{l}</a>' for s,l in [
         ("overview","Overview"),("xg","xG"),("clutch","Clutch"),
@@ -228,9 +247,8 @@ def build_html(tracks, events, clutch, xg_df, actions, form_df,
 
 <section id="xg">
   <h2>Expected goals (xG) timeline</h2>
-  <p>Shot probability per event from the logistic regression xG model
-  (<code>train_xg.py</code>). Peaks = high-probability shot moments.</p>
-  {_inline(xg_src,"xG timeline")}
+  <p>Model-predicted shot probability from <code>train_xg.py</code>.</p>
+  {_inline(xg_src,"xG timeline") if xg_src else '<p class="note">Unavailable: no xG prediction data was supplied. Heuristic clutch xG is not a trained model prediction.</p>'}
 </section>
 
 <section id="clutch">
@@ -250,7 +268,7 @@ def build_html(tracks, events, clutch, xg_df, actions, form_df,
 <section id="formation">
   <h2>Formation timeline</h2>
   <p>Rolling majority-vote formation per team via depth-axis K-Means.</p>
-  {_inline(form_src,"Formation timeline")}
+  {_inline(form_src,"Formation timeline") if form_src else '<p class="note">Unavailable: no recognized formation rows were supplied.</p>'}
 </section>
 
 <section id="actions">
@@ -275,7 +293,7 @@ def build_html(tracks, events, clutch, xg_df, actions, form_df,
 
 <section id="method">
   <h2>Methodology note</h2>
-  <p>15-stage pipeline from raw broadcast video to structured tactical data:</p>
+  <p>Pipeline stages and methods available in this project:</p>
   <ol>
     <li>Frame extraction (<code>extract_frames.py</code>)</li>
     <li>Detection — SAHI + YOLOv8 (<code>detect_ball.py</code>)</li>

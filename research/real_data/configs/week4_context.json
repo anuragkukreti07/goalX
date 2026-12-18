@@ -1,0 +1,21 @@
+{
+  "experiment_id": "week4_context_aware_offscreen_state_v1",
+  "week2_results_path": "data/external/normalized/week2_outputs/week2_benchmark_results.json",
+  "week2_config_path": "research/real_data/configs/week2_benchmark.json",
+  "ball_dropout": {
+    "miss_rate": 0.05,
+    "mean_burst_steps": 3.0,
+    "seed_offset": 777
+  },
+  "b5_team_tuning_grid": {
+    "lambda_team": [0.5, 1.0, 1.5],
+    "pair_var_floor_m2": [16.0, 25.0, 40.0]
+  },
+  "b5_ball_tuning_grid": {
+    "lambda_ball": [0.25, 0.5, 1.0],
+    "ball_gain_x": [0.20, 0.30]
+  },
+  "b5_combined_ball_lambda_grid": [0.15, 0.35, 0.60],
+  "negative_control_seed": 202604,
+  "near_ball_diagnostic_threshold_m": 25.0
+}

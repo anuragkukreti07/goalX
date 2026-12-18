@@ -13,6 +13,7 @@ __pycache__/
 venv/
 env/
 .venv/
+.venv*/
 
 # ==============================
 # Data (VERY IMPORTANT)
@@ -38,6 +39,9 @@ vis_frame_*.jpg
 test_detection_output*.jpg
 *.png
 *.jpg
+# Keep curated weekly visual showcase static figures tracked in Git; keep heavy videos/ZIPs local
+!reports/visualizations/*/images/*.png
+reports/visualizations/*/videos/
 # ==============================
 # Videos
 # ==============================
@@ -53,6 +57,9 @@ runs/
 outputs/
 logs/
 models/
+.pytest_cache/
+.cache/
+hf_cache/
 
 
 # ==============================
@@ -70,3 +77,4 @@ outputs_*/
 *.pdf
 temp_football_code/
 football-players-detection-1/
+research/external/

@@ -85,10 +85,13 @@ plt.rcParams.update({
 # ─────────────────────────────────────────────────────────────────
 
 def _norm_col(series: pd.Series) -> pd.Series:
-    """Min-max normalise to [0, 1]. Returns 0.5 if all values identical."""
-    lo, hi = series.min(), series.max()
+    """Min-max normalise known values; preserve missing dimensions as missing."""
+    valid = series.dropna()
+    if valid.empty:
+        return pd.Series(np.nan, index=series.index, dtype=float)
+    lo, hi = valid.min(), valid.max()
     if hi == lo:
-        return pd.Series(0.5, index=series.index)
+        return pd.Series(np.where(series.notna(), 0.5, np.nan), index=series.index)
     return (series - lo) / (hi - lo)
 
 
@@ -120,6 +123,8 @@ def _influence_dim(centrality_df: pd.DataFrame) -> pd.Series:
 
 def _pressing_dim(events_df: pd.DataFrame, tracks_df: pd.DataFrame) -> pd.Series:
     """Pressing events per minute per player."""
+    if events_df.empty or "event_type" not in events_df.columns:
+        return pd.Series(dtype=float)
     # FIX 3: accept both "pressure" and "press"
     press = events_df[events_df["event_type"].isin(["pressure", "press"])].copy()
     if press.empty or "track_id" not in press.columns:
@@ -236,14 +241,20 @@ def build_ratings(clutch_df, centrality_df, events_df, actions_df, analytics_df,
     for name, series in zip(dim_names, dims):
         if not series.empty:
             series = series[~series.index.duplicated(keep='first')]
-            df[name] = series.reindex(all_ids, fill_value=0.0)
+            df[name] = series.reindex(all_ids)
         else:
-            df[name] = 0.0
+            df[name] = np.nan
 
     for name in dim_names:
         df[f"{name}_n"] = _norm_col(df[name]) * 10
 
-    df["composite"] = sum(w * df[f"{n}_n"] for w, n in zip(weights, dim_names))
+    norm_cols = [f"{name}_n" for name in dim_names]
+    weighted = df[norm_cols].mul(weights, axis="columns")
+    available_weight = df[norm_cols].notna().mul(weights, axis="columns").sum(axis=1)
+    df["composite"] = weighted.sum(axis=1, min_count=1) / available_weight.replace(0, np.nan)
+    df = df[df["composite"].notna()].copy()
+    if df.empty:
+        return pd.DataFrame()
     df["team"] = df.index.map(lambda t: team_map.get(t, "unknown"))
     df["rank"] = df["composite"].rank(ascending=False, method="min").astype(int)
 

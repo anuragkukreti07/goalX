@@ -8,8 +8,8 @@ data:
   ground_truth_dir: data/ground_truth # optional, for evaluation
 
 model:
-  #yolo_weights: yolov8s.pt
-  yolo_weights: models/yolov8_football_v1.pt
+  # Ultralytics downloads this public pretrained checkpoint when absent.
+  yolo_weights: yolov8s.pt
   imgsz: 1280
   conf: 0.25
   batch_size: 8

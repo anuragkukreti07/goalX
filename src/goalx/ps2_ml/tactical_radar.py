@@ -91,12 +91,13 @@ def _compute_player_stats(
     ball_by_frame: dict[int, tuple[float, float]] = {}
     ball_rows = tracks[tracks["track_id"] == -1]
     for _, row in ball_rows.iterrows():
-        ball_by_frame[int(row["frame_id"])] = (float(row["smooth_x"]), float(row["smooth_y"]))
+        if pd.notna(row["smooth_x"]) and pd.notna(row["smooth_y"]):
+            ball_by_frame[int(row["frame_id"])] = (float(row["smooth_x"]), float(row["smooth_y"]))
 
     # Per-team avg control (averaged over all frames)
-    home_ctrl_mean = float(control["home_pct"].mean()) if not control.empty else 50.0
-    away_ctrl_mean = float(control["away_pct"].mean()) if not control.empty else 50.0
-    team_ctrl = {"home": home_ctrl_mean, "away": away_ctrl_mean, "other": 50.0}
+    home_ctrl_mean = float(control["home_pct"].mean()) if not control.empty and "home_pct" in control else np.nan
+    away_ctrl_mean = float(control["away_pct"].mean()) if not control.empty and "away_pct" in control else np.nan
+    team_ctrl = {"home": home_ctrl_mean, "away": away_ctrl_mean, "other": np.nan}
 
     records = []
     
@@ -131,14 +132,15 @@ def _compute_player_stats(
                 press_frames += 1
 
         total_frames   = len(grp)
-        possession_inv = poss_frames  / total_frames if total_frames > 0 else 0.0
-        pressure_app   = press_frames / total_frames if total_frames > 0 else 0.0
+        observed_ball_frames = int(grp["frame_id"].isin(ball_by_frame).sum())
+        possession_inv = poss_frames / observed_ball_frames if observed_ball_frames else np.nan
+        pressure_app   = press_frames / observed_ball_frames if observed_ball_frames else np.nan
 
         # ── Clutch score ──────────────────────────────────────────
-        if not clutch.empty and tid in clutch["track_id"].values:
+        if not clutch.empty and {"track_id", "clutch_score"}.issubset(clutch.columns) and tid in clutch["track_id"].values:
             cs = float(clutch.loc[clutch["track_id"] == tid, "clutch_score"].max())
         else:
-            cs = 0.0
+            cs = np.nan
 
         records.append({
             "track_id":        int(tid),
@@ -271,7 +273,7 @@ def generate_radars(
     tracks  = pd.read_csv(tracks_csv)
     teams   = pd.read_csv(teams_csv)
     control = pd.read_csv(control_csv)
-    clutch  = pd.read_csv(clutch_csv) if clutch_csv else pd.DataFrame()
+    clutch  = pd.read_csv(clutch_csv) if clutch_csv and Path(clutch_csv).exists() else pd.DataFrame()
 
     print(f"  ✔  Computing per-player stats …")
     stats_df = _compute_player_stats(tracks, teams, control, clutch)
@@ -289,12 +291,9 @@ def generate_radars(
     print(f"  🖼️  Team radar → {comp_path}")
 
     # ── Individual player radars (top_n by clutch_score + distance) ──
-    top_ids = (
-        stats_df
-        .assign(_rank=stats_df["clutch_score"] + stats_df["distance_m"] / stats_df["distance_m"].max())
-        .nlargest(top_n, "_rank")["track_id"]
-        .tolist()
-    )
+    top_ids = stats_df.sort_values(
+        ["clutch_score", "distance_m"], ascending=False, na_position="last"
+    ).head(top_n)["track_id"].tolist()
 
     print(f"  Rendering individual radars for top {top_n} players …")
     for tid in tqdm(top_ids, desc="Radars"):
@@ -307,11 +306,8 @@ def generate_radars(
         vals   = [float(row[s]) for s in RADAR_STATS]
 
         raw = stats_df[stats_df["track_id"] == tid].iloc[0]
-        subtitle = (
-            f"track {tid}  ·  {team}  ·  "
-            f"{raw['distance_m']:.0f}m  ·  "
-            f"xCS={raw['clutch_score']:.3f}"
-        )
+        clutch_label = f"xCS={raw['clutch_score']:.3f}" if pd.notna(raw["clutch_score"]) else "xCS unavailable"
+        subtitle = f"track {tid}  ·  {team}  ·  {raw['distance_m']:.0f}m  ·  {clutch_label}"
 
         _radar_chart(
             values   = vals,
@@ -340,49 +336,27 @@ def generate_radars(
 # ─────────────────────────────────────────────────────────────────
 
 def _parse_args():
-    p = argparse.ArgumentParser(
+    parser = argparse.ArgumentParser(
         description="Generate per-player and team radar charts from goalX pipeline outputs."
     )
-    p.add_argument("--tracks",  required=True)
-    p.add_argument("--teams",   required=True)
-    p.add_argument("--control", required=True)
-    p.add_argument("--clutch",  default=None,
-                   help="clutch_scores.csv  (optional — zeros used if absent)")
-    p.add_argument("--out-dir", default="outputs/radar")
-    p.add_argument("--top-n",   type=int, default=5,
+    parser.add_argument("--tracks", required=True)
+    parser.add_argument("--teams", required=True)
+    parser.add_argument("--control", required=True)
+    parser.add_argument("--clutch", default=None,
+                        help="Optional clutch_scores.csv; unavailable scores remain missing.")
+    parser.add_argument("--out-dir", default="outputs/radar")
+    parser.add_argument("--top-n", type=int, default=5,
                    help="Number of individual player radars to generate  (default: 5)")
-    return p.parse_args()
+    return parser.parse_args()
 
-
-# if __name__ == "__main__":
-#     args = _parse_args()
-#     generate_radars(
-#         tracks_csv  = args.tracks,
-#         teams_csv   = args.teams,
-#         control_csv = args.control,
-#         clutch_csv  = args.clutch,
-#         out_dir     = args.out_dir,
-#         top_n       = args.top_n,
-#     )
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="goalX Tactical Radar Generation")
-    
-    # Arguments sent by run_goalx.py
-    parser.add_argument("--tracks", required=True)
-    parser.add_argument("--clutch", required=True)
-    parser.add_argument("--teams", required=True)
-    parser.add_argument("--out-dir", required=True)
-    
-    # Making --control optional to match the orchestrator's current handshake
-    parser.add_argument("--control", required=False)
-    
-    args = parser.parse_args()
-    
+    args = _parse_args()
     generate_radars(
-        tracks_csv = args.tracks,
-        clutch_csv = args.clutch,
-        teams_csv = args.teams,
-        out_dir = args.out_dir,
-        control_csv = args.control
+        tracks_csv=args.tracks,
+        teams_csv=args.teams,
+        control_csv=args.control,
+        clutch_csv=args.clutch,
+        out_dir=args.out_dir,
+        top_n=args.top_n,
     )

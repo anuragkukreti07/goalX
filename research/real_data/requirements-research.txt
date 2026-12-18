@@ -1,0 +1,2 @@
+# Optional streaming parser for large SoccerNet / SoccerTrack GSR JSON files.
+ijson>=3.3

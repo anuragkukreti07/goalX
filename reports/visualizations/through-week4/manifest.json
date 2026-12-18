@@ -1,0 +1,632 @@
+{
+  "showcase_id": "goalx_visual_progress_through_week4_1",
+  "title": "GoalX \u2014 Visual Progress Through Week 4.1",
+  "generated_at_utc": "2026-12-10 15:13 UTC",
+  "source_commit_sha": "f7969505407ae00e507cd16bf12d9a23fc450cfa",
+  "index_html": "index.html",
+  "readme": "README.md",
+  "zip_archive": "reports/visualizations/GoalX_Visual_Progress_Through_Week4.zip",
+  "counts": {
+    "png_figures": 10,
+    "svg_figures": 10,
+    "mp4_videos": 4,
+    "gif_previews": 4,
+    "total_artifact_entries": 32
+  },
+  "artifacts": [
+    {
+      "id": "fig01_main_comparison_png",
+      "kind": "figure_png",
+      "output_filename": "images/01_main_performance_comparison.png",
+      "description": "Match-macro means (\u00b1 SD across matches) on camera_excluded_offscreen targets (<= 10 s). Week 4 primary B5 improves all six metrics over B2 on both datasets without Metrica tuning; Week 4.1 EMA-60s and train-only corr-inflated variants are shown separately for transparency.",
+      "source_files": [
+        "week2_benchmark_results.json",
+        "week4_benchmark_results.json",
+        "week4_1_audit_results.json"
+      ],
+      "dataset": "DFL/IDSSE (7 matches) & Metrica Sports (3 matches), separated",
+      "method": "B2_windowed_damped_cv, B5_team_shape_context (W4), B5_corr_inflated (W4.1), B5_ema_60s (W4.1)",
+      "camera_policy": "medium_broadcast",
+      "evaluation_split": "DFL 7-match LOMO + Metrica 3-match zero-shot",
+      "commit_sha": "f7969505407ae00e507cd16bf12d9a23fc450cfa",
+      "shows_ground_truth": false,
+      "contains_synthetic_camera_or_dropout": true,
+      "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_showcase_through_week4.py"
+    },
+    {
+      "id": "fig01_main_comparison_svg",
+      "kind": "figure_svg",
+      "output_filename": "images/01_main_performance_comparison.svg",
+      "description": "Match-macro means (\u00b1 SD across matches) on camera_excluded_offscreen targets (<= 10 s). Week 4 primary B5 improves all six metrics over B2 on both datasets without Metrica tuning; Week 4.1 EMA-60s and train-only corr-inflated variants are shown separately for transparency.",
+      "source_files": [
+        "week2_benchmark_results.json",
+        "week4_benchmark_results.json",
+        "week4_1_audit_results.json"
+      ],
+      "dataset": "DFL/IDSSE (7 matches) & Metrica Sports (3 matches), separated",
+      "method": "B2_windowed_damped_cv, B5_team_shape_context (W4), B5_corr_inflated (W4.1), B5_ema_60s (W4.1)",
+      "camera_policy": "medium_broadcast",
+      "evaluation_split": "DFL 7-match LOMO + Metrica 3-match zero-shot",
+      "commit_sha": "f7969505407ae00e507cd16bf12d9a23fc450cfa",
+      "shows_ground_truth": false,
+      "contains_synthetic_camera_or_dropout": true,
+      "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_showcase_through_week4.py"
+    },
+    {
+      "id": "fig02_per_match_improvement_png",
+      "kind": "figure_png",
+      "output_filename": "images/02_per_match_improvement.png",
+      "description": "Dumbbell plot of paired per-match MDE and Energy Score shifts from B2 to B5_team_shape_context. Every single held-out match improves (7/7 DFL: -0.39 to -0.90 m MDE; 3/3 Metrica zero-shot: -0.47 to -0.60 m MDE), without claiming population-level significance from N = 10 matches.",
+      "source_files": [
+        "week4_benchmark_results.json"
+      ],
+      "dataset": "DFL/IDSSE (7 matches) & Metrica Sports (3 matches)",
+      "method": "B2_windowed_damped_cv vs B5_team_shape_context (Week 4 primary)",
+      "camera_policy": "medium_broadcast",
+      "evaluation_split": "DFL 7-match LOMO + Metrica 3-match zero-shot",
+      "commit_sha": "f7969505407ae00e507cd16bf12d9a23fc450cfa",
+      "shows_ground_truth": false,
+      "contains_synthetic_camera_or_dropout": true,
+      "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_showcase_through_week4.py"
+    },
+    {
+      "id": "fig02_per_match_improvement_svg",
+      "kind": "figure_svg",
+      "output_filename": "images/02_per_match_improvement.svg",
+      "description": "Dumbbell plot of paired per-match MDE and Energy Score shifts from B2 to B5_team_shape_context. Every single held-out match improves (7/7 DFL: -0.39 to -0.90 m MDE; 3/3 Metrica zero-shot: -0.47 to -0.60 m MDE), without claiming population-level significance from N = 10 matches.",
+      "source_files": [
+        "week4_benchmark_results.json"
+      ],
+      "dataset": "DFL/IDSSE (7 matches) & Metrica Sports (3 matches)",
+      "method": "B2_windowed_damped_cv vs B5_team_shape_context (Week 4 primary)",
+      "camera_policy": "medium_broadcast",
+      "evaluation_split": "DFL 7-match LOMO + Metrica 3-match zero-shot",
+      "commit_sha": "f7969505407ae00e507cd16bf12d9a23fc450cfa",
+      "shows_ground_truth": false,
+      "contains_synthetic_camera_or_dropout": true,
+      "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_showcase_through_week4.py"
+    },
+    {
+      "id": "fig03_horizon_analysis_png",
+      "kind": "figure_png",
+      "output_filename": "images/03_prediction_horizon_analysis.png",
+      "description": "Match-mean MDE and Energy Score across 0.4\u20138.0 s off-screen horizons. At short ages (0.4\u20131.0 s), B2's low variance dominates so B5 matches B2; at 3\u20138 s, observable teammate context cuts DFL 8.0 s MDE by -1.50 m and Metrica 8.0 s MDE by -1.20 m.",
+      "source_files": [
+        "week2_benchmark_results.json",
+        "week4_benchmark_results.json"
+      ],
+      "dataset": "DFL/IDSSE (7 matches) & Metrica Sports (3 matches)",
+      "method": "B2, B3, B4_oracle_conditioned_fov_ablation, B5_team_shape_context",
+      "camera_policy": "medium_broadcast",
+      "evaluation_split": "DFL 7-match LOMO + Metrica 3-match zero-shot",
+      "commit_sha": "f7969505407ae00e507cd16bf12d9a23fc450cfa",
+      "shows_ground_truth": false,
+      "contains_synthetic_camera_or_dropout": true,
+      "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_showcase_through_week4.py"
+    },
+    {
+      "id": "fig03_horizon_analysis_svg",
+      "kind": "figure_svg",
+      "output_filename": "images/03_prediction_horizon_analysis.svg",
+      "description": "Match-mean MDE and Energy Score across 0.4\u20138.0 s off-screen horizons. At short ages (0.4\u20131.0 s), B2's low variance dominates so B5 matches B2; at 3\u20138 s, observable teammate context cuts DFL 8.0 s MDE by -1.50 m and Metrica 8.0 s MDE by -1.20 m.",
+      "source_files": [
+        "week2_benchmark_results.json",
+        "week4_benchmark_results.json"
+      ],
+      "dataset": "DFL/IDSSE (7 matches) & Metrica Sports (3 matches)",
+      "method": "B2, B3, B4_oracle_conditioned_fov_ablation, B5_team_shape_context",
+      "camera_policy": "medium_broadcast",
+      "evaluation_split": "DFL 7-match LOMO + Metrica 3-match zero-shot",
+      "commit_sha": "f7969505407ae00e507cd16bf12d9a23fc450cfa",
+      "shows_ground_truth": false,
+      "contains_synthetic_camera_or_dropout": true,
+      "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_showcase_through_week4.py"
+    },
+    {
+      "id": "fig04_uncertainty_calibration_png",
+      "kind": "figure_png",
+      "output_filename": "images/04_uncertainty_calibration.png",
+      "description": "Four-panel calibration audit comparing nominal vs. empirical HDR coverage and area. Improved point accuracy does not guarantee exact calibration: short ages (0\u20133 s) remain over-covered (~98\u201399.5% at 90% nominal), while 5\u201310 s hits ~89.6% (PoG) / 88.1% (corr-inflated).",
+      "source_files": [
+        "week2_benchmark_results.json",
+        "week4_1_audit_results.json"
+      ],
+      "dataset": "DFL/IDSSE (7-match LOMO)",
+      "method": "B2, B5_tempered_pog (W4), B5_corr_inflated (W4.1), B5_fast_ci (W4.1)",
+      "camera_policy": "medium_broadcast",
+      "evaluation_split": "DFL 7-match LOMO",
+      "commit_sha": "f7969505407ae00e507cd16bf12d9a23fc450cfa",
+      "shows_ground_truth": false,
+      "contains_synthetic_camera_or_dropout": true,
+      "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_showcase_through_week4.py"
+    },
+    {
+      "id": "fig04_uncertainty_calibration_svg",
+      "kind": "figure_svg",
+      "output_filename": "images/04_uncertainty_calibration.svg",
+      "description": "Four-panel calibration audit comparing nominal vs. empirical HDR coverage and area. Improved point accuracy does not guarantee exact calibration: short ages (0\u20133 s) remain over-covered (~98\u201399.5% at 90% nominal), while 5\u201310 s hits ~89.6% (PoG) / 88.1% (corr-inflated).",
+      "source_files": [
+        "week2_benchmark_results.json",
+        "week4_1_audit_results.json"
+      ],
+      "dataset": "DFL/IDSSE (7-match LOMO)",
+      "method": "B2, B5_tempered_pog (W4), B5_corr_inflated (W4.1), B5_fast_ci (W4.1)",
+      "camera_policy": "medium_broadcast",
+      "evaluation_split": "DFL 7-match LOMO",
+      "commit_sha": "f7969505407ae00e507cd16bf12d9a23fc450cfa",
+      "shows_ground_truth": false,
+      "contains_synthetic_camera_or_dropout": true,
+      "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_showcase_through_week4.py"
+    },
+    {
+      "id": "fig05_coobservation_selection_bias_png",
+      "kind": "figure_png",
+      "output_filename": "images/05_coobservation_selection_bias.png",
+      "description": "Players co-observed inside the broadcast camera frustum are systematically closer together than when one exits the frustum (+9.5\u201312.3 m outfield stretch; +14.7\u201324.0 m goalkeeper stretch). Goalkeeper 0002DR shows a 24.27 m mean offset shift, directly explaining B5's goalkeeper over-pulling failure.",
+      "source_files": [
+        "week4_1_audit_results.json"
+      ],
+      "dataset": "DFL/IDSSE (7 matches) & Metrica Sports (3 matches)",
+      "method": "Evaluation-side GT distribution audit of B5 co-visible vs. target-offscreen offsets",
+      "camera_policy": "medium_broadcast",
+      "evaluation_split": "All 10 benchmark matches (evaluation-side diagnostic only)",
+      "commit_sha": "f7969505407ae00e507cd16bf12d9a23fc450cfa",
+      "shows_ground_truth": true,
+      "contains_synthetic_camera_or_dropout": true,
+      "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_showcase_through_week4.py"
+    },
+    {
+      "id": "fig05_coobservation_selection_bias_svg",
+      "kind": "figure_svg",
+      "output_filename": "images/05_coobservation_selection_bias.svg",
+      "description": "Players co-observed inside the broadcast camera frustum are systematically closer together than when one exits the frustum (+9.5\u201312.3 m outfield stretch; +14.7\u201324.0 m goalkeeper stretch). Goalkeeper 0002DR shows a 24.27 m mean offset shift, directly explaining B5's goalkeeper over-pulling failure.",
+      "source_files": [
+        "week4_1_audit_results.json"
+      ],
+      "dataset": "DFL/IDSSE (7 matches) & Metrica Sports (3 matches)",
+      "method": "Evaluation-side GT distribution audit of B5 co-visible vs. target-offscreen offsets",
+      "camera_policy": "medium_broadcast",
+      "evaluation_split": "All 10 benchmark matches (evaluation-side diagnostic only)",
+      "commit_sha": "f7969505407ae00e507cd16bf12d9a23fc450cfa",
+      "shows_ground_truth": true,
+      "contains_synthetic_camera_or_dropout": true,
+      "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_showcase_through_week4.py"
+    },
+    {
+      "id": "fig06_memory_fusion_controls_png",
+      "kind": "figure_png",
+      "output_filename": "images/06_temporal_memory_and_fusion.png",
+      "description": "Three Week 4.1 audits side-by-side: EMA-60s beats stale all-history Welford across both datasets; train-only correlation-aware fusion slightly sharpens tempered PoG while Fast CI over-inflates; and availability-preserving negative controls decompose B5's gain into static zone (~40%), live anonymous team block (~40%), and pairwise identity (~20%).",
+      "source_files": [
+        "week2_benchmark_results.json",
+        "week4_1_audit_results.json"
+      ],
+      "dataset": "DFL/IDSSE (7 matches) & Metrica Sports (3 matches)",
+      "method": "all_history, rolling_300s, ema_180s, ema_60s; tempered_pog, corr_inflated, fast_ci; NC_avail_preserving_team_shuffle, NC_in_frame_id_swap",
+      "camera_policy": "medium_broadcast",
+      "evaluation_split": "DFL 7-match LOMO + Metrica 3-match zero-shot",
+      "commit_sha": "f7969505407ae00e507cd16bf12d9a23fc450cfa",
+      "shows_ground_truth": false,
+      "contains_synthetic_camera_or_dropout": true,
+      "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_showcase_through_week4.py"
+    },
+    {
+      "id": "fig06_memory_fusion_controls_svg",
+      "kind": "figure_svg",
+      "output_filename": "images/06_temporal_memory_and_fusion.svg",
+      "description": "Three Week 4.1 audits side-by-side: EMA-60s beats stale all-history Welford across both datasets; train-only correlation-aware fusion slightly sharpens tempered PoG while Fast CI over-inflates; and availability-preserving negative controls decompose B5's gain into static zone (~40%), live anonymous team block (~40%), and pairwise identity (~20%).",
+      "source_files": [
+        "week2_benchmark_results.json",
+        "week4_1_audit_results.json"
+      ],
+      "dataset": "DFL/IDSSE (7 matches) & Metrica Sports (3 matches)",
+      "method": "all_history, rolling_300s, ema_180s, ema_60s; tempered_pog, corr_inflated, fast_ci; NC_avail_preserving_team_shuffle, NC_in_frame_id_swap",
+      "camera_policy": "medium_broadcast",
+      "evaluation_split": "DFL 7-match LOMO + Metrica 3-match zero-shot",
+      "commit_sha": "f7969505407ae00e507cd16bf12d9a23fc450cfa",
+      "shows_ground_truth": false,
+      "contains_synthetic_camera_or_dropout": true,
+      "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_showcase_through_week4.py"
+    },
+    {
+      "id": "fig07_camera_consistency_png",
+      "kind": "figure_png",
+      "output_filename": "images/07_camera_visibility_consistency.png",
+      "description": "Quantifies the accuracy-vs-FOV-consistency trade-off: B5 cuts MDE substantially across all 4 camera policies, but its point FOV violation rate rises from 3.6% (B2) to 7.7% (B5), reaching 9.8\u201315.8% at 5\u201310 s evidence age, motivating a non-oracle soft negative-detection likelihood in Week 5.",
+      "source_files": [
+        "week2_benchmark_results.json",
+        "week4_benchmark_results.json",
+        "week4_1_audit_results.json"
+      ],
+      "dataset": "DFL/IDSSE (7 matches), Metrica (3 matches), & J03WMX 4-policy sweep",
+      "method": "B2_windowed_damped_cv vs B5_team_shape_context",
+      "camera_policy": "medium_broadcast (+ 4 policies on J03WMX)",
+      "evaluation_split": "DFL LOMO + Metrica zero-shot + J03WMX policy audit",
+      "commit_sha": "f7969505407ae00e507cd16bf12d9a23fc450cfa",
+      "shows_ground_truth": false,
+      "contains_synthetic_camera_or_dropout": true,
+      "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_showcase_through_week4.py"
+    },
+    {
+      "id": "fig07_camera_consistency_svg",
+      "kind": "figure_svg",
+      "output_filename": "images/07_camera_visibility_consistency.svg",
+      "description": "Quantifies the accuracy-vs-FOV-consistency trade-off: B5 cuts MDE substantially across all 4 camera policies, but its point FOV violation rate rises from 3.6% (B2) to 7.7% (B5), reaching 9.8\u201315.8% at 5\u201310 s evidence age, motivating a non-oracle soft negative-detection likelihood in Week 5.",
+      "source_files": [
+        "week2_benchmark_results.json",
+        "week4_benchmark_results.json",
+        "week4_1_audit_results.json"
+      ],
+      "dataset": "DFL/IDSSE (7 matches), Metrica (3 matches), & J03WMX 4-policy sweep",
+      "method": "B2_windowed_damped_cv vs B5_team_shape_context",
+      "camera_policy": "medium_broadcast (+ 4 policies on J03WMX)",
+      "evaluation_split": "DFL LOMO + Metrica zero-shot + J03WMX policy audit",
+      "commit_sha": "f7969505407ae00e507cd16bf12d9a23fc450cfa",
+      "shows_ground_truth": false,
+      "contains_synthetic_camera_or_dropout": true,
+      "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_showcase_through_week4.py"
+    },
+    {
+      "id": "fig08_policy_dropout_robustness_png",
+      "kind": "figure_png",
+      "output_filename": "images/08_policy_and_dropout_robustness.png",
+      "description": "B5_team_shape_context outperforms B2 across all 4 camera policies (largest gains under tight_follow where 46% of players are off-screen) and degrades smoothly under 0%\u201325% synthetic detector dropout while widening its relative advantage over B2.",
+      "source_files": [
+        "week4_1_audit_results.json"
+      ],
+      "dataset": "DFL-MAT-J03WMX (Periods 1 & 2)",
+      "method": "B2_windowed_damped_cv vs B5_team_shape_context",
+      "camera_policy": "tight_follow, medium_broadcast, high_lag_broadcast, wide_tactical",
+      "evaluation_split": "J03WMX robustness stress test (locked Week 4 params)",
+      "commit_sha": "f7969505407ae00e507cd16bf12d9a23fc450cfa",
+      "shows_ground_truth": false,
+      "contains_synthetic_camera_or_dropout": true,
+      "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_showcase_through_week4.py"
+    },
+    {
+      "id": "fig08_policy_dropout_robustness_svg",
+      "kind": "figure_svg",
+      "output_filename": "images/08_policy_and_dropout_robustness.svg",
+      "description": "B5_team_shape_context outperforms B2 across all 4 camera policies (largest gains under tight_follow where 46% of players are off-screen) and degrades smoothly under 0%\u201325% synthetic detector dropout while widening its relative advantage over B2.",
+      "source_files": [
+        "week4_1_audit_results.json"
+      ],
+      "dataset": "DFL-MAT-J03WMX (Periods 1 & 2)",
+      "method": "B2_windowed_damped_cv vs B5_team_shape_context",
+      "camera_policy": "tight_follow, medium_broadcast, high_lag_broadcast, wide_tactical",
+      "evaluation_split": "J03WMX robustness stress test (locked Week 4 params)",
+      "commit_sha": "f7969505407ae00e507cd16bf12d9a23fc450cfa",
+      "shows_ground_truth": false,
+      "contains_synthetic_camera_or_dropout": true,
+      "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_showcase_through_week4.py"
+    },
+    {
+      "id": "fig09_failure_cases_png",
+      "kind": "figure_png",
+      "output_filename": "images/09_failure_cases_pitch_diagrams.png",
+      "description": "Three documented regressions of B5 vs. B2 on DFL-MAT-J03WMX Period 2: an unobservable counter-formation solo sprint (0002F5), a stationary goalkeeper over-pulled by attacking teammates (0002DR), and a stationary weak-side outlier where EMA-60s partially mitigates stale all-half offsets (J01D1W).",
+      "source_files": [
+        "week4_benchmark_results.json",
+        "week4_1_audit_results.json",
+        "cache_5hz/DFL-MAT-J03WMX P2"
+      ],
+      "dataset": "DFL-MAT-J03WMX (Period 2)",
+      "method": "B2_windowed_damped_cv, B5_team_shape_context (W4 ref), B5_ema_60s (W4.1)",
+      "camera_policy": "medium_broadcast",
+      "evaluation_split": "DFL-MAT-J03WMX held-out diagnostic episodes",
+      "commit_sha": "f7969505407ae00e507cd16bf12d9a23fc450cfa",
+      "shows_ground_truth": true,
+      "contains_synthetic_camera_or_dropout": true,
+      "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_showcase_through_week4.py"
+    },
+    {
+      "id": "fig09_failure_cases_svg",
+      "kind": "figure_svg",
+      "output_filename": "images/09_failure_cases_pitch_diagrams.svg",
+      "description": "Three documented regressions of B5 vs. B2 on DFL-MAT-J03WMX Period 2: an unobservable counter-formation solo sprint (0002F5), a stationary goalkeeper over-pulled by attacking teammates (0002DR), and a stationary weak-side outlier where EMA-60s partially mitigates stale all-half offsets (J01D1W).",
+      "source_files": [
+        "week4_benchmark_results.json",
+        "week4_1_audit_results.json",
+        "cache_5hz/DFL-MAT-J03WMX P2"
+      ],
+      "dataset": "DFL-MAT-J03WMX (Period 2)",
+      "method": "B2_windowed_damped_cv, B5_team_shape_context (W4 ref), B5_ema_60s (W4.1)",
+      "camera_policy": "medium_broadcast",
+      "evaluation_split": "DFL-MAT-J03WMX held-out diagnostic episodes",
+      "commit_sha": "f7969505407ae00e507cd16bf12d9a23fc450cfa",
+      "shows_ground_truth": true,
+      "contains_synthetic_camera_or_dropout": true,
+      "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_showcase_through_week4.py"
+    },
+    {
+      "id": "fig10_research_summary_png",
+      "kind": "figure_png",
+      "output_filename": "images/10_research_summary_infographic.png",
+      "description": "Single-page scientific summary of GoalX's progression through Week 4.1, showing the observability challenge, baseline Energy Score progression, B5 team-shape gains, Audit C's 3-component mechanism decomposition, Week 4.1 bias/staleness discoveries, and explicit limitations entering Week 5.",
+      "source_files": [
+        "week2_benchmark_results.json",
+        "week4_benchmark_results.json",
+        "week4_1_audit_results.json"
+      ],
+      "dataset": "DFL/IDSSE (7 matches) & Metrica Sports (3 matches)",
+      "method": "Full GoalX ladder B1\u2013B5 + Week 4.1 audit synthesis",
+      "camera_policy": "medium_broadcast",
+      "evaluation_split": "DFL 7-match LOMO + Metrica 3-match zero-shot",
+      "commit_sha": "f7969505407ae00e507cd16bf12d9a23fc450cfa",
+      "shows_ground_truth": false,
+      "contains_synthetic_camera_or_dropout": true,
+      "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_showcase_through_week4.py"
+    },
+    {
+      "id": "fig10_research_summary_svg",
+      "kind": "figure_svg",
+      "output_filename": "images/10_research_summary_infographic.svg",
+      "description": "Single-page scientific summary of GoalX's progression through Week 4.1, showing the observability challenge, baseline Energy Score progression, B5 team-shape gains, Audit C's 3-component mechanism decomposition, Week 4.1 bias/staleness discoveries, and explicit limitations entering Week 5.",
+      "source_files": [
+        "week2_benchmark_results.json",
+        "week4_benchmark_results.json",
+        "week4_1_audit_results.json"
+      ],
+      "dataset": "DFL/IDSSE (7 matches) & Metrica Sports (3 matches)",
+      "method": "Full GoalX ladder B1\u2013B5 + Week 4.1 audit synthesis",
+      "camera_policy": "medium_broadcast",
+      "evaluation_split": "DFL 7-match LOMO + Metrica 3-match zero-shot",
+      "commit_sha": "f7969505407ae00e507cd16bf12d9a23fc450cfa",
+      "shows_ground_truth": false,
+      "contains_synthetic_camera_or_dropout": true,
+      "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_showcase_through_week4.py"
+    },
+    {
+      "id": "anim01_full_pitch_reconstruction_mp4",
+      "kind": "animation_mp4",
+      "output_filename": "videos/01_full_pitch_state_reconstruction.mp4",
+      "description": "Full 22-player pitch view: as the camera pans away from target 0002AU, B2 stalls near exit while B5 follows the moving team block (MDE 13.96 \u2192 6.32 m). Yellow star/dotted trail = evaluation-only ground truth (unavailable to estimators). Tracking-based simulated-camera replay (not real broadcast video).",
+      "source_files": [
+        "week4_benchmark_results.json",
+        "cache_5hz/DFL-MAT-J03WMX P2"
+      ],
+      "dataset": "DFL-MAT-J03WMX Period 2 (1142.0\u20131159.0 s, target 0002AU)",
+      "method": "B2_windowed_damped_cv vs B5_team_shape_context (W4 ref)",
+      "camera_policy": "medium_broadcast",
+      "evaluation_split": "DFL-MAT-J03WMX held-out tracking sequence",
+      "commit_sha": "f7969505407ae00e507cd16bf12d9a23fc450cfa",
+      "shows_ground_truth": true,
+      "contains_synthetic_camera_or_dropout": true,
+      "duration_s": 17.2,
+      "resolution": "1280x720",
+      "fps": 5,
+      "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_showcase_through_week4.py"
+    },
+    {
+      "id": "anim01_full_pitch_reconstruction_gif",
+      "kind": "animation_gif",
+      "output_filename": "videos/01_full_pitch_state_reconstruction.gif",
+      "description": "Full 22-player pitch view: as the camera pans away from target 0002AU, B2 stalls near exit while B5 follows the moving team block (MDE 13.96 \u2192 6.32 m). Yellow star/dotted trail = evaluation-only ground truth (unavailable to estimators). Tracking-based simulated-camera replay (not real broadcast video).",
+      "source_files": [
+        "week4_benchmark_results.json",
+        "cache_5hz/DFL-MAT-J03WMX P2"
+      ],
+      "dataset": "DFL-MAT-J03WMX Period 2 (1142.0\u20131159.0 s, target 0002AU)",
+      "method": "B2_windowed_damped_cv vs B5_team_shape_context (W4 ref)",
+      "camera_policy": "medium_broadcast",
+      "evaluation_split": "DFL-MAT-J03WMX held-out tracking sequence",
+      "commit_sha": "f7969505407ae00e507cd16bf12d9a23fc450cfa",
+      "shows_ground_truth": true,
+      "contains_synthetic_camera_or_dropout": true,
+      "duration_s": 17.2,
+      "resolution": "1280x720",
+      "fps": 5,
+      "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_showcase_through_week4.py"
+    },
+    {
+      "id": "anim01_full_pitch_reconstruction_poster",
+      "kind": "animation_poster",
+      "output_filename": "videos/01_full_pitch_state_reconstruction_poster.png",
+      "description": "Full 22-player pitch view: as the camera pans away from target 0002AU, B2 stalls near exit while B5 follows the moving team block (MDE 13.96 \u2192 6.32 m). Yellow star/dotted trail = evaluation-only ground truth (unavailable to estimators). Tracking-based simulated-camera replay (not real broadcast video).",
+      "source_files": [
+        "week4_benchmark_results.json",
+        "cache_5hz/DFL-MAT-J03WMX P2"
+      ],
+      "dataset": "DFL-MAT-J03WMX Period 2 (1142.0\u20131159.0 s, target 0002AU)",
+      "method": "B2_windowed_damped_cv vs B5_team_shape_context (W4 ref)",
+      "camera_policy": "medium_broadcast",
+      "evaluation_split": "DFL-MAT-J03WMX held-out tracking sequence",
+      "commit_sha": "f7969505407ae00e507cd16bf12d9a23fc450cfa",
+      "shows_ground_truth": true,
+      "contains_synthetic_camera_or_dropout": true,
+      "duration_s": 17.2,
+      "resolution": "1280x720",
+      "fps": 5,
+      "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_showcase_through_week4.py"
+    },
+    {
+      "id": "anim02_coordinated_team_movement_mp4",
+      "kind": "animation_mp4",
+      "output_filename": "videos/02_coordinated_team_movement.mp4",
+      "description": "Coordinated team shift: visible teammates move in unison and vote B5 cleanly along the hidden 30 m sprint (B2 end err 23.1 m \u2192 B5 end err 2.5 m). Yellow star/dotted trail = evaluation-only ground truth (unavailable to estimators). Tracking-based simulated-camera replay (not real broadcast video).",
+      "source_files": [
+        "week4_benchmark_results.json",
+        "cache_5hz/DFL-MAT-J03WMX P2"
+      ],
+      "dataset": "DFL-MAT-J03WMX Period 2 (488.0\u2013504.0 s, target J01APO)",
+      "method": "B2_windowed_damped_cv vs B5_team_shape_context (W4 ref)",
+      "camera_policy": "medium_broadcast",
+      "evaluation_split": "DFL-MAT-J03WMX held-out tracking sequence",
+      "commit_sha": "f7969505407ae00e507cd16bf12d9a23fc450cfa",
+      "shows_ground_truth": true,
+      "contains_synthetic_camera_or_dropout": true,
+      "duration_s": 16.2,
+      "resolution": "1280x720",
+      "fps": 5,
+      "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_showcase_through_week4.py"
+    },
+    {
+      "id": "anim02_coordinated_team_movement_gif",
+      "kind": "animation_gif",
+      "output_filename": "videos/02_coordinated_team_movement.gif",
+      "description": "Coordinated team shift: visible teammates move in unison and vote B5 cleanly along the hidden 30 m sprint (B2 end err 23.1 m \u2192 B5 end err 2.5 m). Yellow star/dotted trail = evaluation-only ground truth (unavailable to estimators). Tracking-based simulated-camera replay (not real broadcast video).",
+      "source_files": [
+        "week4_benchmark_results.json",
+        "cache_5hz/DFL-MAT-J03WMX P2"
+      ],
+      "dataset": "DFL-MAT-J03WMX Period 2 (488.0\u2013504.0 s, target J01APO)",
+      "method": "B2_windowed_damped_cv vs B5_team_shape_context (W4 ref)",
+      "camera_policy": "medium_broadcast",
+      "evaluation_split": "DFL-MAT-J03WMX held-out tracking sequence",
+      "commit_sha": "f7969505407ae00e507cd16bf12d9a23fc450cfa",
+      "shows_ground_truth": true,
+      "contains_synthetic_camera_or_dropout": true,
+      "duration_s": 16.2,
+      "resolution": "1280x720",
+      "fps": 5,
+      "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_showcase_through_week4.py"
+    },
+    {
+      "id": "anim02_coordinated_team_movement_poster",
+      "kind": "animation_poster",
+      "output_filename": "videos/02_coordinated_team_movement_poster.png",
+      "description": "Coordinated team shift: visible teammates move in unison and vote B5 cleanly along the hidden 30 m sprint (B2 end err 23.1 m \u2192 B5 end err 2.5 m). Yellow star/dotted trail = evaluation-only ground truth (unavailable to estimators). Tracking-based simulated-camera replay (not real broadcast video).",
+      "source_files": [
+        "week4_benchmark_results.json",
+        "cache_5hz/DFL-MAT-J03WMX P2"
+      ],
+      "dataset": "DFL-MAT-J03WMX Period 2 (488.0\u2013504.0 s, target J01APO)",
+      "method": "B2_windowed_damped_cv vs B5_team_shape_context (W4 ref)",
+      "camera_policy": "medium_broadcast",
+      "evaluation_split": "DFL-MAT-J03WMX held-out tracking sequence",
+      "commit_sha": "f7969505407ae00e507cd16bf12d9a23fc450cfa",
+      "shows_ground_truth": true,
+      "contains_synthetic_camera_or_dropout": true,
+      "duration_s": 16.2,
+      "resolution": "1280x720",
+      "fps": 5,
+      "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_showcase_through_week4.py"
+    },
+    {
+      "id": "anim03_counter_formation_failure_mp4",
+      "kind": "animation_mp4",
+      "output_filename": "videos/03_counter_formation_failure.mp4",
+      "description": "Candid failure case: target breaks 28.2 m against team structure while 9.5 visible teammates pull both B5 (W4) and B5 (EMA-60s) backwards. Yellow star/dotted trail = evaluation-only ground truth (unavailable to estimators). Tracking-based simulated-camera replay (not real broadcast video).",
+      "source_files": [
+        "week4_benchmark_results.json",
+        "cache_5hz/DFL-MAT-J03WMX P2"
+      ],
+      "dataset": "DFL-MAT-J03WMX Period 2 (2051.0\u20132067.0 s, target 0002F5)",
+      "method": "B2_windowed_damped_cv vs B5_team_shape_context (W4 ref) + B5_ema_60s (W4.1)",
+      "camera_policy": "medium_broadcast",
+      "evaluation_split": "DFL-MAT-J03WMX held-out tracking sequence",
+      "commit_sha": "f7969505407ae00e507cd16bf12d9a23fc450cfa",
+      "shows_ground_truth": true,
+      "contains_synthetic_camera_or_dropout": true,
+      "duration_s": 16.2,
+      "resolution": "1280x720",
+      "fps": 5,
+      "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_showcase_through_week4.py"
+    },
+    {
+      "id": "anim03_counter_formation_failure_gif",
+      "kind": "animation_gif",
+      "output_filename": "videos/03_counter_formation_failure.gif",
+      "description": "Candid failure case: target breaks 28.2 m against team structure while 9.5 visible teammates pull both B5 (W4) and B5 (EMA-60s) backwards. Yellow star/dotted trail = evaluation-only ground truth (unavailable to estimators). Tracking-based simulated-camera replay (not real broadcast video).",
+      "source_files": [
+        "week4_benchmark_results.json",
+        "cache_5hz/DFL-MAT-J03WMX P2"
+      ],
+      "dataset": "DFL-MAT-J03WMX Period 2 (2051.0\u20132067.0 s, target 0002F5)",
+      "method": "B2_windowed_damped_cv vs B5_team_shape_context (W4 ref) + B5_ema_60s (W4.1)",
+      "camera_policy": "medium_broadcast",
+      "evaluation_split": "DFL-MAT-J03WMX held-out tracking sequence",
+      "commit_sha": "f7969505407ae00e507cd16bf12d9a23fc450cfa",
+      "shows_ground_truth": true,
+      "contains_synthetic_camera_or_dropout": true,
+      "duration_s": 16.2,
+      "resolution": "1280x720",
+      "fps": 5,
+      "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_showcase_through_week4.py"
+    },
+    {
+      "id": "anim03_counter_formation_failure_poster",
+      "kind": "animation_poster",
+      "output_filename": "videos/03_counter_formation_failure_poster.png",
+      "description": "Candid failure case: target breaks 28.2 m against team structure while 9.5 visible teammates pull both B5 (W4) and B5 (EMA-60s) backwards. Yellow star/dotted trail = evaluation-only ground truth (unavailable to estimators). Tracking-based simulated-camera replay (not real broadcast video).",
+      "source_files": [
+        "week4_benchmark_results.json",
+        "cache_5hz/DFL-MAT-J03WMX P2"
+      ],
+      "dataset": "DFL-MAT-J03WMX Period 2 (2051.0\u20132067.0 s, target 0002F5)",
+      "method": "B2_windowed_damped_cv vs B5_team_shape_context (W4 ref) + B5_ema_60s (W4.1)",
+      "camera_policy": "medium_broadcast",
+      "evaluation_split": "DFL-MAT-J03WMX held-out tracking sequence",
+      "commit_sha": "f7969505407ae00e507cd16bf12d9a23fc450cfa",
+      "shows_ground_truth": true,
+      "contains_synthetic_camera_or_dropout": true,
+      "duration_s": 16.2,
+      "resolution": "1280x720",
+      "fps": 5,
+      "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_showcase_through_week4.py"
+    },
+    {
+      "id": "anim04_goalkeeper_failure_mp4",
+      "kind": "animation_mp4",
+      "output_filename": "videos/04_goalkeeper_late_push_failure.mp4",
+      "description": "Candid failure case: 9.3 outfield teammates push upfield while the goalkeeper stays in the penalty area (1.57 m move); rigid offsets drag B5 +10.8 m off target. Yellow star/dotted trail = evaluation-only ground truth (unavailable to estimators). Tracking-based simulated-camera replay (not real broadcast video).",
+      "source_files": [
+        "week4_benchmark_results.json",
+        "cache_5hz/DFL-MAT-J03WMX P2"
+      ],
+      "dataset": "DFL-MAT-J03WMX Period 2 (2905.0\u20132920.0 s, target 0002DR)",
+      "method": "B2_windowed_damped_cv vs B5_team_shape_context (W4 ref) + B5_ema_60s (W4.1)",
+      "camera_policy": "medium_broadcast",
+      "evaluation_split": "DFL-MAT-J03WMX held-out tracking sequence",
+      "commit_sha": "f7969505407ae00e507cd16bf12d9a23fc450cfa",
+      "shows_ground_truth": true,
+      "contains_synthetic_camera_or_dropout": true,
+      "duration_s": 15.2,
+      "resolution": "1280x720",
+      "fps": 5,
+      "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_showcase_through_week4.py"
+    },
+    {
+      "id": "anim04_goalkeeper_failure_gif",
+      "kind": "animation_gif",
+      "output_filename": "videos/04_goalkeeper_late_push_failure.gif",
+      "description": "Candid failure case: 9.3 outfield teammates push upfield while the goalkeeper stays in the penalty area (1.57 m move); rigid offsets drag B5 +10.8 m off target. Yellow star/dotted trail = evaluation-only ground truth (unavailable to estimators). Tracking-based simulated-camera replay (not real broadcast video).",
+      "source_files": [
+        "week4_benchmark_results.json",
+        "cache_5hz/DFL-MAT-J03WMX P2"
+      ],
+      "dataset": "DFL-MAT-J03WMX Period 2 (2905.0\u20132920.0 s, target 0002DR)",
+      "method": "B2_windowed_damped_cv vs B5_team_shape_context (W4 ref) + B5_ema_60s (W4.1)",
+      "camera_policy": "medium_broadcast",
+      "evaluation_split": "DFL-MAT-J03WMX held-out tracking sequence",
+      "commit_sha": "f7969505407ae00e507cd16bf12d9a23fc450cfa",
+      "shows_ground_truth": true,
+      "contains_synthetic_camera_or_dropout": true,
+      "duration_s": 15.2,
+      "resolution": "1280x720",
+      "fps": 5,
+      "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_showcase_through_week4.py"
+    },
+    {
+      "id": "anim04_goalkeeper_failure_poster",
+      "kind": "animation_poster",
+      "output_filename": "videos/04_goalkeeper_late_push_failure_poster.png",
+      "description": "Candid failure case: 9.3 outfield teammates push upfield while the goalkeeper stays in the penalty area (1.57 m move); rigid offsets drag B5 +10.8 m off target. Yellow star/dotted trail = evaluation-only ground truth (unavailable to estimators). Tracking-based simulated-camera replay (not real broadcast video).",
+      "source_files": [
+        "week4_benchmark_results.json",
+        "cache_5hz/DFL-MAT-J03WMX P2"
+      ],
+      "dataset": "DFL-MAT-J03WMX Period 2 (2905.0\u20132920.0 s, target 0002DR)",
+      "method": "B2_windowed_damped_cv vs B5_team_shape_context (W4 ref) + B5_ema_60s (W4.1)",
+      "camera_policy": "medium_broadcast",
+      "evaluation_split": "DFL-MAT-J03WMX held-out tracking sequence",
+      "commit_sha": "f7969505407ae00e507cd16bf12d9a23fc450cfa",
+      "shows_ground_truth": true,
+      "contains_synthetic_camera_or_dropout": true,
+      "duration_s": 15.2,
+      "resolution": "1280x720",
+      "fps": 5,
+      "generation_command": ".\\.venv312\\Scripts\\python.exe research/real_data/visualisation/build_showcase_through_week4.py"
+    }
+  ]
+}
