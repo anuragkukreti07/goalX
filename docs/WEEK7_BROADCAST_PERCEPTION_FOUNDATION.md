@@ -58,9 +58,26 @@ Code: https://github.com/nowayfootball/offscreen-impute
 
 This is a directly overlapping and mandatory comparison. It introduces a causal role-anchored centroid-voting method: visible teammates vote for a full-team centroid using their pre-update role offsets, then offsets are updated by EMA. It improves downstream pitch-control and team-share errors against ignore / last-seen / formation-anchor baselines in a simulated viewport over three Metrica matches (games 1–2 development; game 3 held-out). At a 44 m viewport it reports hidden-player median position errors 9.7–11.6 m and team-share error 4.5–4.7 percentage points. The paper explicitly notes that roughly 50–57% of hidden-player samples exceed 9.6 s and median position error in that long-gap stratum rises to 15.6–16.9 m. Do not overstate its generalization: three matches, a horizontally panning viewport without camera tilt/zoom, and no match-to-match statistical population estimate. Its real-broadcast case-study footage/pipeline is not included in the public code release.
 
-GoalX must independently reproduce this as a named baseline (proposed ID: `B6_role_anchored_centroid_voting`) and benchmark it against B2, B5, B5+NegEv and our identity-aware estimates. Do not claim novelty for centroid voting or role-offset formation imputation. Do preserve the distinction that this paper's B4 is a deterministic point imputer, whereas GoalX's existing B5/R5 system carries distributions, identity hypotheses, camera evidence and explicit abstention.
+GoalX must independently reproduce this as a named baseline (proposed ID: `B6_team_centroid_voting`) and benchmark it against B2, B5, B5+NegEv and our identity-aware estimates. Important implementation detail: the paper calls this role-anchored voting, but its released reference implementation stores offsets under `(team, player_id)` and therefore uses player-specific, identity-indexed offsets rather than a shared semantic role-class template. GoalX should preserve that distinction in the name and implementation. Do not claim novelty for centroid voting or identity-conditioned formation-offset imputation. Preserve the distinction that the paper's B4 is a deterministic point imputer, whereas GoalX's existing B5/R5 system carries distributions, identity hypotheses, camera evidence and explicit abstention. The B6 comparison must report both an ideal persistent-ID input and a realistic R5-assigned identity input; the first is an oracle-identity comparison, not an end-to-end result.
 
-### 3.3 Player detection and tracking
+### 3.3 Learned trajectory imputation and long-term tracking
+
+**Graph Imputer — Omidshafiei et al., Scientific Reports 12, 8638 (2022).**  
+https://www.nature.com/articles/s41598-022-12547-0
+
+This is the closest earlier learned off-screen player method: a graph-network variational autoencoder trained on 105 proprietary EPL tracking matches, with past-and-future observations in 9.6-second trajectory windows and a simulated broadcast camera. It is a useful bidirectional/offline comparator, but it is not a causal online baseline and its protocol differs from GoalX's unbounded off-screen gaps.
+
+**MIDAS — Trajectory Imputation in Multi-Agent Sports with Derivative-Accumulating Self-Ensemble (ECML-PKDD 2025).**  
+Code: https://github.com/gkswns95/MIDAS
+
+MIDAS is a learned set-transformer / derivative-accumulating self-ensemble for sports trajectory imputation. Its authors evaluate a broadcast-camera missingness pattern on soccer tracking, alongside agent-wise and uniform missingness. It is an important learned comparison for a later offline-smoothing / trained-imputation track, but its reference stack uses PyTorch 1.10.1 and Python 3.8.18; do not transplant those dependencies into GoalX or the current `.venv312`. It is not the first Week 7 implementation because it changes the research question from training-free causal online estimation to a trained, context-dependent imputer.
+
+**McByte++ — Training-Free Long-Term Multi-Object Tracking for Sports Video Analytics (16 Aug 2026 preprint).**  
+https://arxiv.org/abs/2608.15688
+
+McByte++ combines tracking-by-detection, conditional camera-motion compensation, lightweight mask propagation and online re-identification that is invoked when new tracklets are initialized. The preprint reports up to +3.0 HOTA / +6.1 IDF1 over its predecessor on SoccerNet-Tracking and SportsMOT. As of the paper's public description, its code is promised but not available. It is a relevant design reference for a future image-space tracker; do not claim those gains for GoalX or copy a method we cannot reproduce yet.
+
+### 3.4 Player detection and tracking
 
 **SoccerNet 2025 Challenges Results — Giancola et al., arXiv:2508.19182 (26 Aug 2025).**  
 https://arxiv.org/abs/2508.19182
@@ -82,7 +99,7 @@ On one World Cup match compared with TRACAB, reported position RMSE ranged from 
 
 ### W7-A — Reproduce a current off-screen baseline
 
-Implement `B6_role_anchored_centroid_voting` in the GoalX baseline contract without modifying the locked historical Week 0–6 JSONs.
+Implement `B6_team_centroid_voting` in the GoalX baseline contract without modifying the locked historical Week 0–6 JSONs.
 
 Requirements:
 - Strictly causal: each visible player votes using the stored offset from before the current-frame update.
